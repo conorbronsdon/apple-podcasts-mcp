@@ -134,11 +134,22 @@ const SUMMARY_METRICS: readonly MetricKey[] = [
   "timeListened",
 ];
 
-export function createServer(client: ReporterClient): McpServer {
+export interface ServerOptions {
+  /** Opt-in local agent feedback (stdio only). Runs before any tool registers; see agent-feedback.ts. */
+  beforeRegistration?: (server: McpServer) => void;
+}
+
+export function createServer(
+  client: ReporterClient,
+  options: ServerOptions = {},
+): McpServer {
   const server = new McpServer({
     name: "apple-podcasts-mcp",
     version: VERSION,
   });
+
+  // Before any registration, so every tool gains `intent`.
+  options.beforeRegistration?.(server);
 
   // --- Credential and access check ---
 
