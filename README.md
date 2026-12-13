@@ -55,7 +55,7 @@ Every tool takes an explicit date range and a cap:
 
 ### Optional agent feedback
 
-`APPLE_PODCASTS_AGENT_FEEDBACK=1` adds a `send_feedback` tool and an optional `intent` field on every tool, so agents can report errors, missing capabilities or confusing output. Reports and a call log (tool, intent, outcome, never other arguments) stay in a private local folder, `~/.apple-podcasts-mcp/feedback/`; read the JSONL files there. Off by default; nothing is sent anywhere, and the tools still never write to Apple. See [agent feedback](docs/agent-feedback.md).
+`APPLE_PODCASTS_AGENT_FEEDBACK=1` adds a `send_feedback` tool and an optional `intent` field on every tool except `send_feedback`, so agents can report errors, missing capabilities or confusing output. Reports and a call log (tool, intent, outcome, never other arguments; `send_feedback` writes only its report and gets no call-log line) stay in a local folder, `~/.apple-podcasts-mcp/feedback/`, which is owner-only on macOS and Linux; on Windows it inherits the folder's access rules. Read the JSONL files there. An agent-written intent or report can still contain user content, so review the files before sharing them. Off by default; nothing is sent anywhere, and the tools still never write to Apple. See [agent feedback](docs/agent-feedback.md).
 
 ## What the metrics mean
 

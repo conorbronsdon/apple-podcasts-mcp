@@ -18,15 +18,18 @@ When enabled:
   `category` (`tool_error`, `missing_capability`, `confusing_output`,
   `documentation`, `other`) and `severity` (`blocked`, `worked_around`,
   `friction`). The description asks for placeholders instead of names, IDs or
-  vendor numbers, and says not to retry a failed report. The tool returns only
-  `recorded: true` or an error.
-- **Every tool gains an optional `intent`.** It's a phrase of at most 200
+  vendor numbers, and says not to retry a failed report. The tool returns
+  `recorded: true`, or an error with `recorded: false`. It writes only to
+  `feedback.jsonl` and gets no line in the call log.
+- **Every tool except `send_feedback` gains an optional `intent`.** It's a phrase of at most 200
   characters naming the goal of the call. An empty value is ignored and a
   longer one is truncated, so it can never fail the call. The server removes it
   before the tool runs, so it never changes behaviour or a request to Apple.
-- **Each call appends one line to a call log:** tool name, intent if given,
-  outcome (`ok`, `tool_error` or `error`) and duration. Other arguments and
-  results are never logged.
+- **Each call to a tool except `send_feedback` appends one line to a call
+  log:** tool name, intent if given, outcome (`ok`, `tool_error` or `error`)
+  and duration. Other arguments and results are never logged. A call to an
+  unknown tool name, or one rejected for invalid arguments before the tool
+  runs, gets no line.
 
 The data tools stay read-only against Apple. `send_feedback` is the one tool
 that writes, and it writes only to the local log below, so it is annotated
@@ -42,7 +45,7 @@ This server has no subcommands, so read the files directly. Both live in
 `%USERPROFILE%\.apple-podcasts-mcp\feedback\`), one JSON object per line:
 
 - `feedback.jsonl`: `send_feedback` reports.
-- `calls.jsonl`: tool calls with intent and outcome.
+- `calls.jsonl`: tool calls (except `send_feedback`) with intent and outcome.
 
 ```sh
 tail -n 50 ~/.apple-podcasts-mcp/feedback/feedback.jsonl
