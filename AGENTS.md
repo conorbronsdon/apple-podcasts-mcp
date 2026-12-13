@@ -13,6 +13,7 @@ MCP server for Apple Podcasts Connect owner analytics over the Reporter protocol
 - `src/shape.ts` — flow-vs-level aggregation, episode rollup, trend series
 - `src/server.ts` — 4 tool handlers
 - `src/types.ts` — report type and period constants, shared report/range types
+- `src/agent-feedback.ts` — opt-in (`APPLE_PODCASTS_AGENT_FEEDBACK=1`, stdio) `send_feedback` tool, `intent` field and local call log; loaded only by `index.ts`, never by `server.ts`. See `docs/agent-feedback.md`
 - `src/__tests__/` — vitest, fixtures in `__tests__/fixtures/`
 
 ## Key constraints
