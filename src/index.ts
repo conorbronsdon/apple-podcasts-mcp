@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { ReporterClient } from "./client.js";
 import { createServer } from "./server.js";
@@ -28,7 +29,15 @@ async function main() {
   }
 
   const client = new ReporterClient(token, vendorId, { accountId });
-  const server = createServer(client);
+  // Opt-in, stdio only. Dynamic import so the default server never loads the
+  // file-writing module. See docs/agent-feedback.md.
+  let beforeRegistration: ((server: McpServer) => void) | undefined;
+  if (process.env.APPLE_PODCASTS_AGENT_FEEDBACK === "1") {
+    const { enableAgentFeedback, FeedbackLog, feedbackDir } = await import("./agent-feedback.js");
+    const log = new FeedbackLog(feedbackDir());
+    beforeRegistration = (s) => enableAgentFeedback(s, log);
+  }
+  const server = createServer(client, { beforeRegistration });
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error("Apple Podcasts MCP server running on stdio");

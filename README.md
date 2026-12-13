@@ -53,6 +53,10 @@ Every tool takes an explicit date range and a cap:
 - `limit` on `apple_podcasts_episodes` caps returned rows. It must be an integer from 1 to 50; a value outside that range is an `Invalid arguments` tool error.
 - Ranges default short: 7 days for Daily, 7 weeks for Weekly, 6 months for Monthly. Each default is sized to fit inside the default `max_periods` of 7, so a call with no dates returns a whole window rather than a truncated one.
 
+### Optional agent feedback
+
+`APPLE_PODCASTS_AGENT_FEEDBACK=1` adds a `send_feedback` tool and an optional `intent` field on every tool, so agents can report errors, missing capabilities or confusing output. Reports and a call log (tool, intent, outcome, never other arguments) stay in a private local folder, `~/.apple-podcasts-mcp/feedback/`; read the JSONL files there. Off by default; nothing is sent anywhere, and the tools still never write to Apple. See [agent feedback](docs/agent-feedback.md).
+
 ## What the metrics mean
 
 Apple's numbers are not headcounts. Podcasts Connect Analytics aggregates "listening and viewing completion rates from unique devices" ([Apple](https://podcasters.apple.com/support/5392-listener-analytics)), so a listener is a device. One person with a phone and a CarPlay head unit can be two.
