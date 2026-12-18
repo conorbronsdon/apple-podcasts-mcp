@@ -177,16 +177,18 @@ export function createServer(
       guard(client, async () => {
         const vendors = await client.getVendors();
         let tokenExpires: string | undefined;
-        let tokenExpiryNote: string | undefined;
         try {
           tokenExpires = await client.viewToken();
         } catch {
           // Sales.viewToken is not available to every account. A failure here
           // says nothing about whether the token works for reports, which
           // getVendors already proved, so it must not fail the whole check.
-          tokenExpiryNote =
-            "Apple did not return a token expiry for this account. Track the 180-day rotation date yourself.";
         }
+        // Also covers a viewToken reply with no date in it, which otherwise
+        // left the response with neither field and no word on the expiry.
+        const tokenExpiryNote = tokenExpires
+          ? undefined
+          : "Apple did not return a token expiry for this account. Track the 180-day rotation date yourself.";
         const configured = client.vendor;
         return json({
           tokenWorks: true,

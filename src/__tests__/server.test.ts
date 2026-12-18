@@ -491,6 +491,22 @@ describe("apple_podcasts_check_access", () => {
     expect(data.authorizedVendors).toEqual(["87654321", "87654399"]);
     expect(data.configuredVendorIsAuthorized).toBe(true);
     expect(data.tokenExpires).toBe("2027-01-24");
+    expect(data).not.toHaveProperty("tokenExpiryNote");
+  });
+
+  it("notes a missing expiry when viewToken answers without a date", async () => {
+    stubFetch((n) =>
+      textResponse(n === 0 ? VENDORS_TEXT : "Access Token: (hidden)\n"),
+    );
+    const { data } = await callTool(
+      createServer(client()),
+      "apple_podcasts_check_access",
+    );
+    expect(data.tokenWorks).toBe(true);
+    expect(data).not.toHaveProperty("tokenExpires");
+    expect(data.tokenExpiryNote).toBe(
+      "Apple did not return a token expiry for this account. Track the 180-day rotation date yourself.",
+    );
   });
 
   it("flags a vendor number the token cannot read", async () => {
