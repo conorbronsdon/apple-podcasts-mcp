@@ -23,8 +23,16 @@ async function main() {
     console.error(
       `Warning: ${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not set. Tools will error until configured.`,
     );
+    const sources = [
+      missing.includes("APPLE_PODCASTS_ACCESS_TOKEN")
+        ? "The access token comes from Reporter's generateToken command and expires after 180 days."
+        : null,
+      missing.includes("APPLE_PODCASTS_VENDOR_ID")
+        ? "The vendor number comes from the vendor relationship an Apple Podcasters Program membership creates."
+        : null,
+    ].filter(Boolean);
     console.error(
-      "Both come from Apple's Reporter service and require an Apple Podcasters Program membership: the token from Reporter's generateToken command (it expires after 180 days), the vendor number from the vendor relationship that membership creates. A free Podcasts Connect account has neither. See README.md.",
+      `${sources.join(" ")} Both credentials require an Apple Podcasters Program membership; a free Podcasts Connect account has neither. See README.md.`,
     );
   } else if (!client.vendorIdLooksValid) {
     console.error(

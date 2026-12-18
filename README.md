@@ -186,7 +186,7 @@ Every message below is one this server produces. Reporter errors start with `App
 
 | Message starts with | What it means | Fix |
 |---------------------|---------------|-----|
-| `Apple Podcasts credentials are not configured: <VARIABLE> is not set` | The named variable did not reach the server process. No request was made. | Add it to the `env` block of the config your client actually reads, then restart the client. |
+| `Apple Podcasts credentials are not configured: <VARIABLE> is not set`, or `… APPLE_PODCASTS_ACCESS_TOKEN and APPLE_PODCASTS_VENDOR_ID are not set` when neither is set | The named variable or variables did not reach the server process. No request was made. | Add it to the `env` block of the config your client actually reads, then restart the client. |
 | `APPLE_PODCASTS_VENDOR_ID must be digits only` | The vendor number has letters, hyphens or other characters, usually because it is the account UUID. No request was made. | Use the Reporter vendor number. |
 | `Apple Reporter error (123) … Access token is expired` | The token is past its 180 days. | [Rotate it](#token-rotation-every-180-days). |
 | `Apple Reporter error (124)`, `(125)` or `(132)`, or HTTP 401/403: `Access token is missing, malformed, or rejected` | Apple rejected the token. | Copy the whole token again. A token is also replaced when anyone generates a new one on the same Apple Account; Apple's documentation does not say which code that returns, so check this too. |
