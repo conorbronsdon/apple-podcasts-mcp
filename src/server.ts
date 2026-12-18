@@ -28,7 +28,16 @@ const UUID_VENDOR_PROBLEM =
  * or undefined when nothing is. Reports every problem it finds, not just the
  * first, and names variables without ever including a credential's value.
  */
-export function credentialProblem(client: ReporterClient): string | undefined {
+export function credentialProblem(
+  client: ReporterClient,
+  opts: {
+    /**
+     * Reject a UUID-shaped vendor number. Off only for the access check, which
+     * needs just the token and is the tool that lists the right vendor number.
+     */
+    checkVendorShape?: boolean;
+  } = {},
+): string | undefined {
   const problems: string[] = [];
   const missing = client.missingCredentials;
   if (missing.length) {
@@ -38,7 +47,9 @@ export function credentialProblem(client: ReporterClient): string | undefined {
       `Apple Podcasts credentials are not configured: ${names} ${verb} not set. Set ${pronoun} in the "env" block of your MCP client config and restart the client. Both APPLE_PODCASTS_ACCESS_TOKEN and APPLE_PODCASTS_VENDOR_ID require an Apple Podcasters Program membership — the token comes from Reporter's generateToken command and expires 180 days after you create it. See the Setup section of the README.`,
     );
   }
-  if (client.vendorIdIsAccountUuid) problems.push(UUID_VENDOR_PROBLEM);
+  if (opts.checkVendorShape !== false && client.vendorIdIsAccountUuid) {
+    problems.push(UUID_VENDOR_PROBLEM);
+  }
   return problems.length ? problems.join(" ") : undefined;
 }
 
@@ -81,8 +92,9 @@ export function startupWarnings(client: ReporterClient): string[] {
 async function guard(
   client: ReporterClient,
   fn: () => Promise<ReturnType<typeof json>>,
+  opts: { checkVendorShape?: boolean } = {},
 ): Promise<ReturnType<typeof json> | ReturnType<typeof errorResult>> {
-  const problem = credentialProblem(client);
+  const problem = credentialProblem(client, opts);
   if (problem) return errorResult(problem);
   try {
     return await fn();
@@ -106,7 +118,7 @@ const startArg = z
   .string()
   .optional()
   .describe(
-    "Start of the range, YYYY-MM-DD (or YYYY-MM for Monthly). Defaults to 7 days back for Daily, 7 weeks for Weekly, and 6 calendar months for Monthly (the current, partial month counts as one) — each sized to fit the default max_periods of 7.",
+    "Start of the range, YYYY-MM-DD (or YYYY-MM for Monthly). Defaults to 7 days back for Daily, 7 weeks for Weekly, and for Monthly the first of the month five months before the end month: six calendar months, the end's partial month included. Each default fits the default max_periods of 7.",
   );
 
 const endArg = z
@@ -225,18 +237,26 @@ export function createServer(
           ? undefined
           : "Apple did not return a token expiry for this account. Track the 180-day rotation date yourself.";
         const configured = client.vendor;
+        const configuredVendorIsAuthorized = vendors.length
+          ? vendors.includes(configured)
+          : undefined;
+        const configuredVendorHint =
+          configuredVendorIsAuthorized !== false
+            ? undefined
+            : client.vendorIdIsAccountUuid
+              ? "APPLE_PODCASTS_VENDOR_ID is set to a UUID, which is the account identifier from Podcasts Connect > Account > Details, not a vendor number. Set it to one of authorizedVendors and restart the MCP client."
+              : "APPLE_PODCASTS_VENDOR_ID is not one of authorizedVendors. Set it to one of them and restart the MCP client.";
         return json({
           tokenWorks: true,
           configuredVendorId: configured,
           configuredAccountId: client.account,
-          configuredVendorIsAuthorized: vendors.length
-            ? vendors.includes(configured)
-            : undefined,
+          configuredVendorIsAuthorized,
+          configuredVendorHint,
           authorizedVendors: vendors,
           tokenExpires,
           tokenExpiryNote,
         });
-      }),
+      }, { checkVendorShape: false }),
   );
 
   // --- Show-level summary ---

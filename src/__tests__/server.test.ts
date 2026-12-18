@@ -131,7 +131,7 @@ describe("missing credentials", () => {
     );
   });
 
-  it("rejects a UUID vendor number before calling Apple, without echoing it or the token", async () => {
+  it("rejects a UUID vendor number in the data tools before calling Apple, without echoing it or the token", async () => {
     const bodies = stubFetch(() => gzipReport(SHOW_WORLDWIDE_TSV));
     const uuid = "6f1c2e3a-0b4d-4c5e-9f00-123456789abc";
     const server = createServer(new ReporterClient("tok-SECRET-123", uuid));
@@ -139,7 +139,6 @@ describe("missing credentials", () => {
       "apple_podcasts_summary",
       "apple_podcasts_episodes",
       "apple_podcasts_followers",
-      "apple_podcasts_check_access",
     ]) {
       const res = await callTool(server, name);
       expect(res.isError, name).toBe(true);
@@ -152,11 +151,47 @@ describe("missing credentials", () => {
     expect(bodies).toHaveLength(0);
   });
 
+  it("still runs check_access with a UUID vendor number, listing the real vendors with a hint", async () => {
+    const bodies = stubFetch((n) => textResponse(n === 0 ? VENDORS_TEXT : VIEW_TOKEN_TEXT));
+    const uuid = "6f1c2e3a-0b4d-4c5e-9f00-123456789abc";
+    const res = await callTool(
+      createServer(new ReporterClient("tok-SECRET-123", uuid)),
+      "apple_podcasts_check_access",
+    );
+    expect(res.isError).toBe(false);
+    expect(res.data.tokenWorks).toBe(true);
+    expect(res.data.authorizedVendors).toEqual(["87654321", "87654399"]);
+    expect(res.data.configuredVendorIsAuthorized).toBe(false);
+    expect(res.data.configuredVendorHint).toBe(
+      "APPLE_PODCASTS_VENDOR_ID is set to a UUID, which is the account identifier from Podcasts Connect > Account > Details, not a vendor number. Set it to one of authorizedVendors and restart the MCP client.",
+    );
+    expect(res.text).not.toContain("tok-SECRET-123");
+    expect(bodies.map(queryInputOf)).toEqual([
+      "[p=Reporter.properties, Sales.getVendors]",
+      "[p=Reporter.properties, Sales.viewToken]",
+    ]);
+  });
+
+  it("check_access still needs the token even though it skips the vendor check", async () => {
+    const bodies = stubFetch(() => textResponse(VENDORS_TEXT));
+    const res = await callTool(
+      createServer(new ReporterClient("", "6f1c2e3a-0b4d-4c5e-9f00-123456789abc")),
+      "apple_podcasts_check_access",
+    );
+    expect(res.isError).toBe(true);
+    expect(res.text).toMatch(
+      /^Apple Podcasts credentials are not configured: APPLE_PODCASTS_ACCESS_TOKEN is not set\./,
+    );
+    // The vendor-shape sentence belongs to the data tools only.
+    expect(res.text).not.toMatch(/is set to a UUID/);
+    expect(bodies).toHaveLength(0);
+  });
+
   it("reports a missing token and a UUID vendor number together", async () => {
     stubFetch(() => gzipReport(SHOW_WORLDWIDE_TSV));
     const res = await callTool(
       createServer(new ReporterClient(" ", "6f1c2e3a-0b4d-4c5e-9f00-123456789abc")),
-      "apple_podcasts_check_access",
+      "apple_podcasts_summary",
     );
     expect(res.text).toMatch(
       /^Apple Podcasts credentials are not configured: APPLE_PODCASTS_ACCESS_TOKEN is not set\. .* APPLE_PODCASTS_VENDOR_ID is set to a UUID\. .*No request was made to Apple\.$/,
@@ -172,6 +207,9 @@ describe("missing credentials", () => {
     expect(res.isError).toBe(false);
     expect(res.data.authorizedVendors).toEqual(["87654321", "87654399"]);
     expect(res.data.configuredVendorIsAuthorized).toBe(false);
+    expect(res.data.configuredVendorHint).toBe(
+      "APPLE_PODCASTS_VENDOR_ID is not one of authorizedVendors. Set it to one of them and restart the MCP client.",
+    );
     expect(bodies.map(queryInputOf)[0]).toBe("[p=Reporter.properties, Sales.getVendors]");
   });
 });
@@ -561,6 +599,7 @@ describe("apple_podcasts_check_access", () => {
     expect(data.configuredVendorIsAuthorized).toBe(true);
     expect(data.tokenExpires).toBe("2027-01-24");
     expect(data).not.toHaveProperty("tokenExpiryNote");
+    expect(data).not.toHaveProperty("configuredVendorHint");
   });
 
   it("notes a missing expiry when viewToken answers without a date", async () => {
