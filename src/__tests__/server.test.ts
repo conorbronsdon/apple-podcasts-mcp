@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReporterClient } from "../client.js";
-import { createServer } from "../server.js";
+import { createServer, startupWarnings } from "../server.js";
 import {
   EPISODE_WORLDWIDE_TSV,
   EPISODE_WORLDWIDE_TSV_DAY2,
@@ -149,6 +149,44 @@ describe("missing credentials", () => {
       expect(res.text, name).not.toContain("tok-SECRET-123");
     }
     expect(bodies).toHaveLength(0);
+  });
+});
+
+describe("startup warnings", () => {
+  const MEMBERSHIP =
+    "Both credentials require an Apple Podcasters Program membership; a free Podcasts Connect account has neither. See README.md.";
+  const TOKEN_SOURCE =
+    "The access token comes from Reporter's generateToken command and expires after 180 days.";
+  const VENDOR_SOURCE =
+    "The vendor number comes from the vendor relationship an Apple Podcasters Program membership creates.";
+
+  it("describes only the token when only the token is missing", () => {
+    expect(startupWarnings(new ReporterClient("", "87654321"))).toEqual([
+      "Warning: APPLE_PODCASTS_ACCESS_TOKEN is not set. Tools will error until configured.",
+      `${TOKEN_SOURCE} ${MEMBERSHIP}`,
+    ]);
+  });
+
+  it("describes only the vendor number when only the vendor number is missing", () => {
+    expect(startupWarnings(new ReporterClient("tok-SECRET-123", " "))).toEqual([
+      "Warning: APPLE_PODCASTS_VENDOR_ID is not set. Tools will error until configured.",
+      `${VENDOR_SOURCE} ${MEMBERSHIP}`,
+    ]);
+  });
+
+  it("describes both when both are missing", () => {
+    expect(startupWarnings(new ReporterClient("", ""))).toEqual([
+      "Warning: APPLE_PODCASTS_ACCESS_TOKEN and APPLE_PODCASTS_VENDOR_ID are not set. Tools will error until configured.",
+      `${TOKEN_SOURCE} ${VENDOR_SOURCE} ${MEMBERSHIP}`,
+    ]);
+  });
+
+  it("warns about a non-numeric vendor number without printing it, and is silent when configured", () => {
+    const uuid = "6f1c2e3a-0b4d-4c5e-9f00-123456789abc";
+    expect(startupWarnings(new ReporterClient("tok-SECRET-123", uuid))).toEqual([
+      "Warning: APPLE_PODCASTS_VENDOR_ID is not digits only. Tools will error until it is a Reporter vendor number, e.g. 87654321. See README.md.",
+    ]);
+    expect(startupWarnings(new ReporterClient("tok", "87654321"))).toEqual([]);
   });
 });
 

@@ -39,6 +39,36 @@ export function credentialProblem(client: ReporterClient): string | undefined {
 }
 
 /**
+ * The stderr lines printed at startup when the credentials are not usable,
+ * or an empty list when they are. Decided from the client, which trims, so a
+ * whitespace-only value warns too. Like `credentialProblem`, it names
+ * variables and never prints their values.
+ */
+export function startupWarnings(client: ReporterClient): string[] {
+  const missing = client.missingCredentials;
+  if (missing.length) {
+    const sources = [
+      missing.includes("APPLE_PODCASTS_ACCESS_TOKEN")
+        ? "The access token comes from Reporter's generateToken command and expires after 180 days."
+        : null,
+      missing.includes("APPLE_PODCASTS_VENDOR_ID")
+        ? "The vendor number comes from the vendor relationship an Apple Podcasters Program membership creates."
+        : null,
+    ].filter(Boolean);
+    return [
+      `Warning: ${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not set. Tools will error until configured.`,
+      `${sources.join(" ")} Both credentials require an Apple Podcasters Program membership; a free Podcasts Connect account has neither. See README.md.`,
+    ];
+  }
+  if (!client.vendorIdLooksValid) {
+    return [
+      "Warning: APPLE_PODCASTS_VENDOR_ID is not digits only. Tools will error until it is a Reporter vendor number, e.g. 87654321. See README.md.",
+    ];
+  }
+  return [];
+}
+
+/**
  * Every tool goes through here so a Reporter failure becomes a readable
  * message instead of a stack trace, and so a missing credential is caught
  * before a pointless round trip to Apple.
