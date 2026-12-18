@@ -98,6 +98,58 @@ describe("missing credentials", () => {
     }
     expect(bodies).toHaveLength(0);
   });
+
+  it("names only the variable that is missing", async () => {
+    stubFetch(() => gzipReport(SHOW_WORLDWIDE_TSV));
+    const noVendor = await callTool(
+      createServer(new ReporterClient("tok-SECRET-123", "")),
+      "apple_podcasts_summary",
+    );
+    expect(noVendor.isError).toBe(true);
+    expect(noVendor.text).toMatch(
+      /^Apple Podcasts credentials are not configured: APPLE_PODCASTS_VENDOR_ID is not set\. Set it in/,
+    );
+    // The token is set, so it must not be reported missing, and its value
+    // must never appear in an error.
+    expect(noVendor.text).not.toMatch(/APPLE_PODCASTS_ACCESS_TOKEN is not set/);
+    expect(noVendor.text).not.toContain("tok-SECRET-123");
+
+    const noToken = await callTool(
+      createServer(new ReporterClient("", "87654321")),
+      "apple_podcasts_check_access",
+    );
+    expect(noToken.text).toMatch(
+      /^Apple Podcasts credentials are not configured: APPLE_PODCASTS_ACCESS_TOKEN is not set\. Set it in/,
+    );
+
+    const neither = await callTool(
+      createServer(new ReporterClient("", "")),
+      "apple_podcasts_followers",
+    );
+    expect(neither.text).toMatch(
+      /^Apple Podcasts credentials are not configured: APPLE_PODCASTS_ACCESS_TOKEN and APPLE_PODCASTS_VENDOR_ID are not set\. Set them in/,
+    );
+  });
+
+  it("rejects a non-numeric vendor number before calling Apple, without echoing it or the token", async () => {
+    const bodies = stubFetch(() => gzipReport(SHOW_WORLDWIDE_TSV));
+    const uuid = "6f1c2e3a-0b4d-4c5e-9f00-123456789abc";
+    const server = createServer(new ReporterClient("tok-SECRET-123", uuid));
+    for (const name of [
+      "apple_podcasts_summary",
+      "apple_podcasts_episodes",
+      "apple_podcasts_followers",
+      "apple_podcasts_check_access",
+    ]) {
+      const res = await callTool(server, name);
+      expect(res.isError, name).toBe(true);
+      expect(res.text, name).toMatch(/^APPLE_PODCASTS_VENDOR_ID must be digits only, e\.g\. 87654321\./);
+      expect(res.text, name).toMatch(/No request was made to Apple\.$/);
+      expect(res.text, name).not.toContain(uuid);
+      expect(res.text, name).not.toContain("tok-SECRET-123");
+    }
+    expect(bodies).toHaveLength(0);
+  });
 });
 
 describe("apple_podcasts_summary", () => {

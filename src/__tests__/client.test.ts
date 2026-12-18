@@ -398,3 +398,56 @@ describe("isConfigured", () => {
     expect(new ReporterClient("tok", "").isConfigured).toBe(false);
   });
 });
+
+describe("credential normalization", () => {
+  it("trims pasted whitespace before the credentials reach the payload", async () => {
+    const calls = stubFetch(() => gzipReport(SHOW_WORLDWIDE_TSV));
+    await new ReporterClient(" secret-token\n", "87654321 ", {
+      accountId: " 2011425\t",
+    }).getReport({
+      reportType: "apShowListeningWorldwide",
+      period: "Daily",
+      date: "20260728",
+    });
+    const payload = jsonRequestOf(calls[0].body);
+    expect(payload.accesstoken).toBe("secret-token");
+    expect(payload.account).toBe("2011425");
+    expect(payload.queryInput).toBe(
+      "[p=Reporter.properties, Sales.getReport, 87654321,apShowListeningWorldwide,Summary,Daily,20260728]",
+    );
+  });
+
+  it("treats a whitespace-only account number as unset, so no empty account is sent", async () => {
+    const calls = stubFetch(() => gzipReport(SHOW_WORLDWIDE_TSV));
+    await new ReporterClient("tok", "87654321", { accountId: "  " }).getReport({
+      reportType: "apShowListeningWorldwide",
+      period: "Daily",
+      date: "20260728",
+    });
+    expect(jsonRequestOf(calls[0].body)).not.toHaveProperty("account");
+  });
+
+  it("names exactly the missing variables, treating whitespace as missing", () => {
+    expect(new ReporterClient("tok", "87654321").missingCredentials).toEqual([]);
+    expect(new ReporterClient("", "87654321").missingCredentials).toEqual([
+      "APPLE_PODCASTS_ACCESS_TOKEN",
+    ]);
+    expect(new ReporterClient("tok", "  ").missingCredentials).toEqual([
+      "APPLE_PODCASTS_VENDOR_ID",
+    ]);
+    expect(new ReporterClient(" ", "").missingCredentials).toEqual([
+      "APPLE_PODCASTS_ACCESS_TOKEN",
+      "APPLE_PODCASTS_VENDOR_ID",
+    ]);
+  });
+
+  it("accepts only a digits-only vendor number", () => {
+    expect(new ReporterClient("tok", "87654321").vendorIdLooksValid).toBe(true);
+    expect(new ReporterClient("tok", " 87654321 ").vendorIdLooksValid).toBe(true);
+    expect(
+      new ReporterClient("tok", "6f1c2e3a-0b4d-4c5e-9f00-123456789abc").vendorIdLooksValid,
+    ).toBe(false);
+    expect(new ReporterClient("tok", "V87654321").vendorIdLooksValid).toBe(false);
+    expect(new ReporterClient("tok", "").vendorIdLooksValid).toBe(false);
+  });
+});

@@ -21,6 +21,24 @@ const errorResult = (message: string) => ({
 });
 
 /**
+ * What is wrong with the configured credentials before any request is made,
+ * or undefined when nothing is. Names only the variables that are actually
+ * missing, and never includes a credential's value.
+ */
+export function credentialProblem(client: ReporterClient): string | undefined {
+  const missing = client.missingCredentials;
+  if (missing.length) {
+    const names = missing.join(" and ");
+    const [verb, pronoun] = missing.length > 1 ? ["are", "them"] : ["is", "it"];
+    return `Apple Podcasts credentials are not configured: ${names} ${verb} not set. Set ${pronoun} in the "env" block of your MCP client config and restart the client. Both APPLE_PODCASTS_ACCESS_TOKEN and APPLE_PODCASTS_VENDOR_ID require an Apple Podcasters Program membership — the token comes from Reporter's generateToken command and expires 180 days after you create it. See the Setup section of the README.`;
+  }
+  if (!client.vendorIdLooksValid) {
+    return "APPLE_PODCASTS_VENDOR_ID must be digits only, e.g. 87654321. The value set contains other characters. If you copied the account UUID from Podcasts Connect > Account > Details, that is a different identifier: Reporter vendor numbers are issued with an Apple Podcasters Program membership. No request was made to Apple.";
+  }
+  return undefined;
+}
+
+/**
  * Every tool goes through here so a Reporter failure becomes a readable
  * message instead of a stack trace, and so a missing credential is caught
  * before a pointless round trip to Apple.
@@ -29,11 +47,8 @@ async function guard(
   client: ReporterClient,
   fn: () => Promise<ReturnType<typeof json>>,
 ): Promise<ReturnType<typeof json> | ReturnType<typeof errorResult>> {
-  if (!client.isConfigured) {
-    return errorResult(
-      "Apple Podcasts credentials are not configured. Set APPLE_PODCASTS_ACCESS_TOKEN and APPLE_PODCASTS_VENDOR_ID. Both require an Apple Podcasters Program membership — the token comes from Reporter's generateToken command and expires 180 days after you create it. See the README.",
-    );
-  }
+  const problem = credentialProblem(client);
+  if (problem) return errorResult(problem);
   try {
     return await fn();
   } catch (err) {
