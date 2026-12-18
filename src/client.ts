@@ -43,19 +43,54 @@ const VERSION = "0.3.0";
  * from Apple's documentation rather than confirmed on the wire.
  */
 export class ReporterClient {
+  private accessToken: string;
+  private vendorId: string;
+  private opts: {
+    /**
+     * Apple account number. Only needed when the access token can read more
+     * than one account, which Reporter reports as code 214. Omitted from the
+     * payload when empty: Reporter answers an empty `account` with a 404.
+     */
+    accountId?: string;
+    timeoutMs?: number;
+  };
+
+  /**
+   * Credentials are trimmed. A value pasted into a JSON or TOML config often
+   * carries a trailing space or newline, and Reporter would reject the padded
+   * token as invalid (code 124) with nothing pointing at the whitespace.
+   */
   constructor(
-    private accessToken: string,
-    private vendorId: string,
-    private opts: {
-      /**
-       * Apple account number. Only needed when the access token can read more
-       * than one account, which Reporter reports as code 214. Omitted from the
-       * payload when empty: Reporter answers an empty `account` with a 404.
-       */
-      accountId?: string;
-      timeoutMs?: number;
-    } = {},
-  ) {}
+    accessToken: string,
+    vendorId: string,
+    opts: { accountId?: string; timeoutMs?: number } = {},
+  ) {
+    this.accessToken = accessToken.trim();
+    this.vendorId = vendorId.trim();
+    this.opts = { ...opts, accountId: opts.accountId?.trim() };
+  }
+
+  /** Names of the required environment variables that are empty. */
+  get missingCredentials(): string[] {
+    return [
+      this.accessToken ? null : "APPLE_PODCASTS_ACCESS_TOKEN",
+      this.vendorId ? null : "APPLE_PODCASTS_VENDOR_ID",
+    ].filter((n): n is string => n !== null);
+  }
+
+  /**
+   * True when the vendor number is UUID-shaped, which is the documented wrong
+   * value: the account UUID from Podcasts Connect > Account > Details. Only
+   * that shape is rejected locally. Apple documents vendor numbers as digits,
+   * but no live account has confirmed it, so anything else goes to Reporter,
+   * and `apple_podcasts_check_access` can still list the vendors the token
+   * reads rather than being blocked by a guess.
+   */
+  get vendorIdIsAccountUuid(): boolean {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      this.vendorId,
+    );
+  }
 
   /** The configured account number, if any. Surfaced by the access check. */
   get account(): string | undefined {

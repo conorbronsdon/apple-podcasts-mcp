@@ -27,6 +27,7 @@ MCP server for Apple Podcasts Connect owner analytics over the Reporter protocol
 - `account` goes in the request payload only when `APPLE_PODCASTS_ACCOUNT_ID` is set. Reporter 404s on an empty account field.
 - Tests must never call Apple. Stub `fetch`.
 - Every tool is read-only and declares `READ_ONLY_ANNOTATIONS` (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`) from `src/server.ts`. Enforced by `src/__tests__/annotations.test.ts`, which reads a real `tools/list`; a new tool without them fails CI. The one exception is `send_feedback`, registered only when `APPLE_PODCASTS_AGENT_FEEDBACK=1`: it writes a local file, so it declares `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`, `openWorldHint: false` (see `src/agent-feedback.ts`).
+- Credential problems that can be found without a request (an unset or whitespace-only variable, a vendor number shaped like the account UUID) are reported by `credentialProblem` in `src/server.ts` before any call to Apple. Those messages name the variable, never its value. Only the UUID shape is rejected locally: digits-only vendor numbers are documented but unconfirmed, and a stricter check would hide the real ones. `apple_podcasts_check_access` skips the vendor check entirely (it needs only the token) so it can always list `authorizedVendors`.
 - Never commit a token, a vendor number, or a real report body.
 
 ## Development

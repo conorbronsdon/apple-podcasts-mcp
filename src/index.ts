@@ -3,7 +3,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { ReporterClient } from "./client.js";
-import { createServer } from "./server.js";
+import { createServer, startupWarnings } from "./server.js";
 
 async function main() {
   const token = process.env.APPLE_PODCASTS_ACCESS_TOKEN || "";
@@ -13,22 +13,12 @@ async function main() {
   // unless it is set. Reporter code 214 is what tells you that you need it.
   const accountId = process.env.APPLE_PODCASTS_ACCOUNT_ID || "";
 
+  const client = new ReporterClient(token, vendorId, { accountId });
+
   // Lazy auth: the server starts and answers tools/list without credentials so
   // a client can inspect it. Each tool call fails with a specific message.
-  if (!token || !vendorId) {
-    const names = [
-      !token ? "APPLE_PODCASTS_ACCESS_TOKEN" : null,
-      !vendorId ? "APPLE_PODCASTS_VENDOR_ID" : null,
-    ].filter(Boolean);
-    console.error(
-      `Warning: ${names.join(" and ")} ${names.length > 1 ? "are" : "is"} not set. Tools will error until configured.`,
-    );
-    console.error(
-      "Both come from Apple's Reporter service and require an Apple Podcasters Program membership: the token from Reporter's generateToken command (it expires after 180 days), the vendor number from the vendor relationship that membership creates. A free Podcasts Connect account has neither. See README.md.",
-    );
-  }
+  for (const line of startupWarnings(client)) console.error(line);
 
-  const client = new ReporterClient(token, vendorId, { accountId });
   // Opt-in, stdio only. Dynamic import so the default server never loads the
   // file-writing module. See docs/agent-feedback.md.
   let beforeRegistration: ((server: McpServer) => void) | undefined;

@@ -51,7 +51,7 @@ Every tool takes an explicit date range and a cap:
 
 - `max_periods` limits how many Reporter calls a single tool call makes. It must be an integer from 1 to 31; a value outside that range is an `Invalid arguments` tool error, not a silent clamp. Reporter has no range query — one date is one HTTP round trip — so this is a rate-limit guard, not a formality. A range wider than the cap is truncated to the **most recent** periods, and the response says so with `rangeTruncated`.
 - `limit` on `apple_podcasts_episodes` caps returned rows. It must be an integer from 1 to 50; a value outside that range is an `Invalid arguments` tool error.
-- Ranges default short: 7 days for Daily, 7 weeks for Weekly, 6 months for Monthly. Each default is sized to fit inside the default `max_periods` of 7, so a call with no dates returns a whole window rather than a truncated one.
+- Ranges default short, ending two days before today: 7 days for Daily, 7 weeks for Weekly, and for Monthly, from the first of the month five months before the end month: six calendar months, the end's partial month included. Each default fits inside the default `max_periods` of 7, so a call with no dates returns a whole window rather than a truncated one.
 
 ### Optional agent feedback
 
@@ -83,9 +83,14 @@ Two constraints from Apple's documentation that will bite you:
 >
 > The **API Keys** page there is a different feature and not a substitute: Apple states an API key "allows your hosting provider to publish shows and episodes to Apple Podcasts on your behalf, but they will not have access to your listening analytics." Generating one grants this server nothing, and a key cannot be modified to add services after it is created.
 
+You should now have two values:
+
+- **Access token**: a long string. Copy all of it.
+- **Vendor number**: digits, e.g. `87654321`. If what you have looks like `6f1c2e3a-0b4d-4c5e-9f00-123456789abc`, it is the account UUID from Account → Details, not a vendor number, and the server refuses it before calling Apple.
+
 ### 2. Install
 
-Published on npm. The config blocks below use `npx`, which fetches it on first run, so there is nothing to install. To run from source instead, clone and build, then point your client at `node /path/to/apple-podcasts-mcp/dist/index.js`:
+Requires Node.js 20.19 or later. The package is published on npm, and the config blocks below use `npx`, which fetches it on first run, so there is nothing else to install. To run from source instead, clone and build, then point your client at `node /path/to/apple-podcasts-mcp/dist/index.js`:
 
 ```bash
 git clone https://github.com/conorbronsdon/apple-podcasts-mcp.git
@@ -96,9 +101,19 @@ npm run build
 
 ### 3. Configure your MCP client
 
+The server reads three environment variables, all set in your client's `env` block:
+
+| Variable | Required | Value |
+|----------|----------|-------|
+| `APPLE_PODCASTS_ACCESS_TOKEN` | yes | The Reporter access token. |
+| `APPLE_PODCASTS_VENDOR_ID` | yes | The vendor number, digits. |
+| `APPLE_PODCASTS_ACCOUNT_ID` | no | Only when Reporter answers with code 214. See [below](#if-your-token-can-read-more-than-one-account). |
+
+Leading and trailing whitespace is stripped from each value, so a pasted trailing newline is harmless. After changing any of them, restart the client: the server reads them once, at startup.
+
 #### Claude Code
 
-Add to your `.mcp.json`:
+Add to `.mcp.json` in your project root:
 
 ```json
 {
@@ -128,9 +143,9 @@ env = { APPLE_PODCASTS_ACCESS_TOKEN = "your-access-token", APPLE_PODCASTS_VENDOR
 
 #### Claude Desktop
 
-Same block as Claude Code, in `claude_desktop_config.json`.
+Same block as Claude Code, in `claude_desktop_config.json`, then quit and reopen Claude Desktop.
 
-The server starts without credentials so a client can list its tools. Each tool call then fails with a message telling you which variable is missing.
+The server starts without credentials so a client can list its tools. It prints a warning naming the missing variable to stderr (your client's MCP log), and each tool call fails with a message naming it.
 
 #### If your token can read more than one account
 
@@ -148,7 +163,43 @@ It is an environment variable rather than a tool argument because it is part of 
 
 ### 4. Verify
 
-Ask your assistant: **"Check my Apple Podcasts access."** That runs `apple_podcasts_check_access`, which proves the token works and shows whether your vendor number is one the token can read — the two failures that look identical from the outside.
+Ask your assistant: **"Check my Apple Podcasts access."** That runs `apple_podcasts_check_access`, which makes one `Sales.getVendors` call (and a best-effort `Sales.viewToken` call for the expiry) and returns no listening data. It proves the token works and shows whether your vendor number is one the token can read — the two failures that look identical from the outside.
+
+A working setup looks like this:
+
+```json
+{
+  "tokenWorks": true,
+  "configuredVendorId": "87654321",
+  "configuredVendorIsAuthorized": true,
+  "authorizedVendors": ["87654321"],
+  "tokenExpires": "2027-06-16"
+}
+```
+
+- `configuredVendorIsAuthorized: false` means the token works but `APPLE_PODCASTS_VENDOR_ID` is not one of `authorizedVendors`; `configuredVendorHint` says so, and says when the value is the account UUID. Use one from that list. This tool runs with any vendor value, so it works even when the others refuse a UUID.
+- `tokenExpiryNote` in place of `tokenExpires` means Apple did not return an expiry for this account. The token still works; track the 180-day date yourself.
+
+### 5. If it fails
+
+Every message below is one this server produces. Reporter errors start with `Apple Reporter error (<code>) on <command>:`. No message includes the access token; bodies quoted back from the network have anything token-shaped replaced with `[redacted]`.
+
+| Message starts with | What it means | Fix |
+|---------------------|---------------|-----|
+| `Apple Podcasts credentials are not configured: <VARIABLE> is not set`, or `… APPLE_PODCASTS_ACCESS_TOKEN and APPLE_PODCASTS_VENDOR_ID are not set` when neither is set | The named variable or variables did not reach the server process. No request was made. | Add it to the `env` block of the config your client actually reads, then restart the client. |
+| `APPLE_PODCASTS_VENDOR_ID is set to a UUID` | The vendor number is the account UUID from Account → Details. No request was made. If another problem is found too, such as a missing token, both are reported in one message. `apple_podcasts_check_access` skips this check, so it can still list the vendor numbers the token reads. | Run `apple_podcasts_check_access` and use one of `authorizedVendors`. |
+| `Apple Reporter error (123) … Access token is expired` | The token is past its 180 days. | [Rotate it](#token-rotation-every-180-days). |
+| `Apple Reporter error (124)`, `(125)` or `(132)`, or HTTP 401/403: `Access token is missing, malformed, or rejected` | Apple rejected the token. | Copy the whole token again. A token is also replaced when anyone generates a new one on the same Apple Account; Apple's documentation does not say which code that returns, so check this too. |
+| `Apple Reporter error (200)` or `(300)`: `Invalid vendor number` | The token works but cannot read this vendor number. | Run `apple_podcasts_check_access` and use one of `authorizedVendors`. |
+| `Apple Reporter error (214)`: `This access token has access to more than one Apple account` | Reporter will not pick an account for you. | Set `APPLE_PODCASTS_ACCOUNT_ID`. |
+| `Apple Reporter error (215)`: `Account number … is not one this access token can read` | `APPLE_PODCASTS_ACCOUNT_ID` is wrong. | Correct it, or unset it if the token reaches only one account. |
+| `Apple Reporter error (0) on Sales.getVendors: Reporter answered with a body that is not a vendor list` | Something other than Reporter answered: a proxy, firewall, captive portal or maintenance page. | Retry later, or from a network that reaches `reportingitc-reporter.apple.com` directly. |
+| `Apple Reporter error (0) … Network error reaching Reporter` | The request did not reach Apple (DNS, TLS, offline, or the 60-second timeout). | Check the network from the machine running the server. |
+| `Apple Reporter error (117)`, or HTTP 429/503: `Apple is throttling requests` | Too many calls, or reports are delayed. | Narrow the range or lower `max_periods`, and retry later. |
+| `Invalid arguments for tool …` | An argument is out of range, e.g. `max_periods` above 31. | Fix the argument; nothing was sent. |
+| `Could not parse start date` / `Could not parse end date` | The date is not `YYYY-MM-DD` (or `YYYY-MM` for Monthly), or is not a real calendar day. | Fix the date. |
+
+A response with a `note` that begins `No request was made to Apple` is not an error: the range contains no report date (for example, a Weekly range with no Sunday in it). A `note` that begins `Apple returned no report` means the requests were made and Apple had nothing for those dates, usually because of the one-to-two day publishing lag.
 
 ## Token rotation, every 180 days
 

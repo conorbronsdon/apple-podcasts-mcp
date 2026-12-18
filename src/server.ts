@@ -20,6 +20,70 @@ const errorResult = (message: string) => ({
   content: [{ type: "text" as const, text: message }],
 });
 
+const UUID_VENDOR_PROBLEM =
+  "APPLE_PODCASTS_VENDOR_ID is set to a UUID. That is the account identifier from Podcasts Connect > Account > Details, not a Reporter vendor number: vendor numbers are digits, e.g. 87654321, and are issued with an Apple Podcasters Program membership. No request was made to Apple.";
+
+/**
+ * What is wrong with the configured credentials before any request is made,
+ * or undefined when nothing is. Reports every problem it finds, not just the
+ * first, and names variables without ever including a credential's value.
+ */
+export function credentialProblem(
+  client: ReporterClient,
+  opts: {
+    /**
+     * Reject a UUID-shaped vendor number. Off only for the access check, which
+     * needs just the token and is the tool that lists the right vendor number.
+     */
+    checkVendorShape?: boolean;
+  } = {},
+): string | undefined {
+  const problems: string[] = [];
+  const missing = client.missingCredentials;
+  if (missing.length) {
+    const names = missing.join(" and ");
+    const [verb, pronoun] = missing.length > 1 ? ["are", "them"] : ["is", "it"];
+    problems.push(
+      `Apple Podcasts credentials are not configured: ${names} ${verb} not set. Set ${pronoun} in the "env" block of your MCP client config and restart the client. Both APPLE_PODCASTS_ACCESS_TOKEN and APPLE_PODCASTS_VENDOR_ID require an Apple Podcasters Program membership — the token comes from Reporter's generateToken command and expires 180 days after you create it. See the Setup section of the README.`,
+    );
+  }
+  if (opts.checkVendorShape !== false && client.vendorIdIsAccountUuid) {
+    problems.push(UUID_VENDOR_PROBLEM);
+  }
+  return problems.length ? problems.join(" ") : undefined;
+}
+
+/**
+ * The stderr lines printed at startup when the credentials are not usable,
+ * or an empty list when they are. Decided from the client, which trims, so a
+ * whitespace-only value warns too. Like `credentialProblem`, it reports every
+ * problem and never prints a credential's value.
+ */
+export function startupWarnings(client: ReporterClient): string[] {
+  const lines: string[] = [];
+  const missing = client.missingCredentials;
+  if (missing.length) {
+    const sources = [
+      missing.includes("APPLE_PODCASTS_ACCESS_TOKEN")
+        ? "The access token comes from Reporter's generateToken command and expires after 180 days."
+        : null,
+      missing.includes("APPLE_PODCASTS_VENDOR_ID")
+        ? "The vendor number comes from the vendor relationship an Apple Podcasters Program membership creates."
+        : null,
+    ].filter(Boolean);
+    lines.push(
+      `Warning: ${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not set. Tools will error until configured.`,
+      `${sources.join(" ")} Both credentials require an Apple Podcasters Program membership; a free Podcasts Connect account has neither. See README.md.`,
+    );
+  }
+  if (client.vendorIdIsAccountUuid) {
+    lines.push(
+      "Warning: APPLE_PODCASTS_VENDOR_ID is a UUID, not a Reporter vendor number (digits, e.g. 87654321). Tools will error until it is replaced. See README.md.",
+    );
+  }
+  return lines;
+}
+
 /**
  * Every tool goes through here so a Reporter failure becomes a readable
  * message instead of a stack trace, and so a missing credential is caught
@@ -28,12 +92,10 @@ const errorResult = (message: string) => ({
 async function guard(
   client: ReporterClient,
   fn: () => Promise<ReturnType<typeof json>>,
+  opts: { checkVendorShape?: boolean } = {},
 ): Promise<ReturnType<typeof json> | ReturnType<typeof errorResult>> {
-  if (!client.isConfigured) {
-    return errorResult(
-      "Apple Podcasts credentials are not configured. Set APPLE_PODCASTS_ACCESS_TOKEN and APPLE_PODCASTS_VENDOR_ID. Both require an Apple Podcasters Program membership — the token comes from Reporter's generateToken command and expires 180 days after you create it. See the README.",
-    );
-  }
+  const problem = credentialProblem(client, opts);
+  if (problem) return errorResult(problem);
   try {
     return await fn();
   } catch (err) {
@@ -56,7 +118,7 @@ const startArg = z
   .string()
   .optional()
   .describe(
-    "Start of the range, YYYY-MM-DD (or YYYY-MM for Monthly). Defaults to 7 days back for Daily, 7 weeks for Weekly, 6 months for Monthly — each sized to fit the default max_periods of 7.",
+    "Start of the range, YYYY-MM-DD (or YYYY-MM for Monthly). Defaults to 7 days back for Daily, 7 weeks for Weekly, and for Monthly the first of the month five months before the end month: six calendar months, the end's partial month included. Each default fits the default max_periods of 7.",
   );
 
 const endArg = z
@@ -162,29 +224,39 @@ export function createServer(
       guard(client, async () => {
         const vendors = await client.getVendors();
         let tokenExpires: string | undefined;
-        let tokenExpiryNote: string | undefined;
         try {
           tokenExpires = await client.viewToken();
         } catch {
           // Sales.viewToken is not available to every account. A failure here
           // says nothing about whether the token works for reports, which
           // getVendors already proved, so it must not fail the whole check.
-          tokenExpiryNote =
-            "Apple did not return a token expiry for this account. Track the 180-day rotation date yourself.";
         }
+        // Also covers a viewToken reply with no date in it, which otherwise
+        // left the response with neither field and no word on the expiry.
+        const tokenExpiryNote = tokenExpires
+          ? undefined
+          : "Apple did not return a token expiry for this account. Track the 180-day rotation date yourself.";
         const configured = client.vendor;
+        const configuredVendorIsAuthorized = vendors.length
+          ? vendors.includes(configured)
+          : undefined;
+        const configuredVendorHint =
+          configuredVendorIsAuthorized !== false
+            ? undefined
+            : client.vendorIdIsAccountUuid
+              ? "APPLE_PODCASTS_VENDOR_ID is set to a UUID, which is the account identifier from Podcasts Connect > Account > Details, not a vendor number. Set it to one of authorizedVendors and restart the MCP client."
+              : "APPLE_PODCASTS_VENDOR_ID is not one of authorizedVendors. Set it to one of them and restart the MCP client.";
         return json({
           tokenWorks: true,
           configuredVendorId: configured,
           configuredAccountId: client.account,
-          configuredVendorIsAuthorized: vendors.length
-            ? vendors.includes(configured)
-            : undefined,
+          configuredVendorIsAuthorized,
+          configuredVendorHint,
           authorizedVendors: vendors,
           tokenExpires,
           tokenExpiryNote,
         });
-      }),
+      }, { checkVendorShape: false }),
   );
 
   // --- Show-level summary ---

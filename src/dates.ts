@@ -96,6 +96,15 @@ export function buildDateList(args: {
   return { dates, truncated: false };
 }
 
+/** The start of the default window for a period, given its end. */
+function defaultStart(period: Period, end: Date): Date {
+  if (period === "Monthly") {
+    return new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - 5, 1));
+  }
+  const spanDays = period === "Weekly" ? 49 : 7;
+  return new Date(end.getTime() - (spanDays - 1) * DAY_MS);
+}
+
 /**
  * Resolve a tool's date arguments into a capped date list.
  *
@@ -122,12 +131,13 @@ export function resolveRange(args: {
 
   // Default spans are sized to land inside the default `max_periods` of 7, so
   // a no-argument call returns a complete window instead of a truncated one.
-  // 49 days is exactly 7 week-ending Sundays; 180 days is 6 calendar months.
-  const defaultSpanDays =
-    args.period === "Monthly" ? 180 : args.period === "Weekly" ? 49 : 7;
+  // 49 days is exactly 7 week-ending Sundays. Monthly counts calendar months,
+  // not days: a fixed 180-day span reaches into a seventh month whenever the
+  // end falls early in its month, so the default start is the first day of
+  // the month five months before the end month — six months, end included.
   const start = args.start
     ? parseIsoish(args.start)
-    : new Date(end.getTime() - (defaultSpanDays - 1) * DAY_MS);
+    : defaultStart(args.period, end);
   if (!start) {
     throw new Error(
       `Could not parse start date "${args.start}". Use a calendar date as YYYY-MM-DD (or YYYY-MM for a monthly period).`,

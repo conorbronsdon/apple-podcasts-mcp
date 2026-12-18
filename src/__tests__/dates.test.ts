@@ -167,6 +167,42 @@ describe("resolveRange", () => {
     expect(dates[dates.length - 1]).toBe("20260726");
   });
 
+  it("defaults monthly to exactly 6 calendar months, including when the end is early in its month", () => {
+    // A fixed 180-day span reached into a seventh month here: the lagged end
+    // is 2026-08-02, and 179 days before it is 2026-02-04.
+    const early = resolveRange({
+      period: "Monthly",
+      maxDates: 31,
+      now: new Date("2026-08-04T12:00:00Z"),
+    });
+    expect(early.end).toBe("202608");
+    expect(early.start).toBe("202603");
+    expect(early.dates).toEqual([
+      "202603",
+      "202604",
+      "202605",
+      "202606",
+      "202607",
+      "202608",
+    ]);
+    expect(early.truncated).toBe(false);
+
+    // Late in the month, and across a year boundary.
+    const late = resolveRange({
+      period: "Monthly",
+      maxDates: 31,
+      now: new Date("2027-01-31T12:00:00Z"),
+    });
+    expect(late.dates).toEqual([
+      "202608",
+      "202609",
+      "202610",
+      "202611",
+      "202612",
+      "202701",
+    ]);
+  });
+
   it("returns an empty date list for a weekly range with no Sunday in it", () => {
     const { dates } = resolveRange({
       period: "Weekly",
