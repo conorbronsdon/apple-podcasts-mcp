@@ -441,13 +441,13 @@ describe("credential normalization", () => {
     ]);
   });
 
-  it("accepts only a digits-only vendor number", () => {
-    expect(new ReporterClient("tok", "87654321").vendorIdLooksValid).toBe(true);
-    expect(new ReporterClient("tok", " 87654321 ").vendorIdLooksValid).toBe(true);
-    expect(
-      new ReporterClient("tok", "6f1c2e3a-0b4d-4c5e-9f00-123456789abc").vendorIdLooksValid,
-    ).toBe(false);
-    expect(new ReporterClient("tok", "V87654321").vendorIdLooksValid).toBe(false);
-    expect(new ReporterClient("tok", "").vendorIdLooksValid).toBe(false);
+  it("flags only a UUID-shaped vendor number", () => {
+    const uuid = "6f1c2e3a-0b4d-4c5e-9f00-123456789abc";
+    expect(new ReporterClient("tok", uuid).vendorIdIsAccountUuid).toBe(true);
+    expect(new ReporterClient("tok", ` ${uuid.toUpperCase()} `).vendorIdIsAccountUuid).toBe(true);
+    expect(new ReporterClient("tok", "87654321").vendorIdIsAccountUuid).toBe(false);
+    // Not digits, but not the documented wrong value either: Reporter decides.
+    expect(new ReporterClient("tok", "87654321A").vendorIdIsAccountUuid).toBe(false);
+    expect(new ReporterClient("tok", "").vendorIdIsAccountUuid).toBe(false);
   });
 });

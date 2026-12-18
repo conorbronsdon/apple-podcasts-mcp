@@ -86,7 +86,7 @@ Two constraints from Apple's documentation that will bite you:
 You should now have two values:
 
 - **Access token**: a long string. Copy all of it.
-- **Vendor number**: digits only, e.g. `87654321`. If what you have contains letters or hyphens, it is the account UUID from Account → Details, not a vendor number, and the server will refuse it before calling Apple.
+- **Vendor number**: digits, e.g. `87654321`. If what you have looks like `6f1c2e3a-0b4d-4c5e-9f00-123456789abc`, it is the account UUID from Account → Details, not a vendor number, and the server refuses it before calling Apple.
 
 ### 2. Install
 
@@ -106,7 +106,7 @@ The server reads three environment variables, all set in your client's `env` blo
 | Variable | Required | Value |
 |----------|----------|-------|
 | `APPLE_PODCASTS_ACCESS_TOKEN` | yes | The Reporter access token. |
-| `APPLE_PODCASTS_VENDOR_ID` | yes | The vendor number, digits only. |
+| `APPLE_PODCASTS_VENDOR_ID` | yes | The vendor number, digits. |
 | `APPLE_PODCASTS_ACCOUNT_ID` | no | Only when Reporter answers with code 214. See [below](#if-your-token-can-read-more-than-one-account). |
 
 Leading and trailing whitespace is stripped from each value, so a pasted trailing newline is harmless. After changing any of them, restart the client: the server reads them once, at startup.
@@ -187,7 +187,7 @@ Every message below is one this server produces. Reporter errors start with `App
 | Message starts with | What it means | Fix |
 |---------------------|---------------|-----|
 | `Apple Podcasts credentials are not configured: <VARIABLE> is not set`, or `… APPLE_PODCASTS_ACCESS_TOKEN and APPLE_PODCASTS_VENDOR_ID are not set` when neither is set | The named variable or variables did not reach the server process. No request was made. | Add it to the `env` block of the config your client actually reads, then restart the client. |
-| `APPLE_PODCASTS_VENDOR_ID must be digits only` | The vendor number has letters, hyphens or other characters, usually because it is the account UUID. No request was made. | Use the Reporter vendor number. |
+| `APPLE_PODCASTS_VENDOR_ID is set to a UUID` | The vendor number is the account UUID from Account → Details. No request was made. If another problem is found too, such as a missing token, both are reported in one message. | Use the Reporter vendor number. |
 | `Apple Reporter error (123) … Access token is expired` | The token is past its 180 days. | [Rotate it](#token-rotation-every-180-days). |
 | `Apple Reporter error (124)`, `(125)` or `(132)`, or HTTP 401/403: `Access token is missing, malformed, or rejected` | Apple rejected the token. | Copy the whole token again. A token is also replaced when anyone generates a new one on the same Apple Account; Apple's documentation does not say which code that returns, so check this too. |
 | `Apple Reporter error (200)` or `(300)`: `Invalid vendor number` | The token works but cannot read this vendor number. | Run `apple_podcasts_check_access` and use one of `authorizedVendors`. |

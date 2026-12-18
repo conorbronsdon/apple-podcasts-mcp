@@ -131,7 +131,7 @@ describe("missing credentials", () => {
     );
   });
 
-  it("rejects a non-numeric vendor number before calling Apple, without echoing it or the token", async () => {
+  it("rejects a UUID vendor number before calling Apple, without echoing it or the token", async () => {
     const bodies = stubFetch(() => gzipReport(SHOW_WORLDWIDE_TSV));
     const uuid = "6f1c2e3a-0b4d-4c5e-9f00-123456789abc";
     const server = createServer(new ReporterClient("tok-SECRET-123", uuid));
@@ -143,12 +143,36 @@ describe("missing credentials", () => {
     ]) {
       const res = await callTool(server, name);
       expect(res.isError, name).toBe(true);
-      expect(res.text, name).toMatch(/^APPLE_PODCASTS_VENDOR_ID must be digits only, e\.g\. 87654321\./);
-      expect(res.text, name).toMatch(/No request was made to Apple\.$/);
+      expect(res.text, name).toBe(
+        "APPLE_PODCASTS_VENDOR_ID is set to a UUID. That is the account identifier from Podcasts Connect > Account > Details, not a Reporter vendor number: vendor numbers are digits, e.g. 87654321, and are issued with an Apple Podcasters Program membership. No request was made to Apple.",
+      );
       expect(res.text, name).not.toContain(uuid);
       expect(res.text, name).not.toContain("tok-SECRET-123");
     }
     expect(bodies).toHaveLength(0);
+  });
+
+  it("reports a missing token and a UUID vendor number together", async () => {
+    stubFetch(() => gzipReport(SHOW_WORLDWIDE_TSV));
+    const res = await callTool(
+      createServer(new ReporterClient(" ", "6f1c2e3a-0b4d-4c5e-9f00-123456789abc")),
+      "apple_podcasts_check_access",
+    );
+    expect(res.text).toMatch(
+      /^Apple Podcasts credentials are not configured: APPLE_PODCASTS_ACCESS_TOKEN is not set\. .* APPLE_PODCASTS_VENDOR_ID is set to a UUID\. .*No request was made to Apple\.$/,
+    );
+  });
+
+  it("lets a non-UUID, non-numeric vendor number through to Reporter so check_access can list the real ones", async () => {
+    const bodies = stubFetch((n) => textResponse(n === 0 ? VENDORS_TEXT : VIEW_TOKEN_TEXT));
+    const res = await callTool(
+      createServer(new ReporterClient("tok", "87654321A")),
+      "apple_podcasts_check_access",
+    );
+    expect(res.isError).toBe(false);
+    expect(res.data.authorizedVendors).toEqual(["87654321", "87654399"]);
+    expect(res.data.configuredVendorIsAuthorized).toBe(false);
+    expect(bodies.map(queryInputOf)[0]).toBe("[p=Reporter.properties, Sales.getVendors]");
   });
 });
 
@@ -181,12 +205,19 @@ describe("startup warnings", () => {
     ]);
   });
 
-  it("warns about a non-numeric vendor number without printing it, and is silent when configured", () => {
+  it("warns about a UUID vendor number without printing it, and is silent when configured", () => {
     const uuid = "6f1c2e3a-0b4d-4c5e-9f00-123456789abc";
-    expect(startupWarnings(new ReporterClient("tok-SECRET-123", uuid))).toEqual([
-      "Warning: APPLE_PODCASTS_VENDOR_ID is not digits only. Tools will error until it is a Reporter vendor number, e.g. 87654321. See README.md.",
+    const UUID_LINE =
+      "Warning: APPLE_PODCASTS_VENDOR_ID is a UUID, not a Reporter vendor number (digits, e.g. 87654321). Tools will error until it is replaced. See README.md.";
+    expect(startupWarnings(new ReporterClient("tok-SECRET-123", uuid))).toEqual([UUID_LINE]);
+    // Both problems at once: the token warning does not hide the vendor one.
+    expect(startupWarnings(new ReporterClient("", uuid))).toEqual([
+      "Warning: APPLE_PODCASTS_ACCESS_TOKEN is not set. Tools will error until configured.",
+      `${TOKEN_SOURCE} ${MEMBERSHIP}`,
+      UUID_LINE,
     ]);
     expect(startupWarnings(new ReporterClient("tok", "87654321"))).toEqual([]);
+    expect(startupWarnings(new ReporterClient("tok", "87654321A"))).toEqual([]);
   });
 });
 

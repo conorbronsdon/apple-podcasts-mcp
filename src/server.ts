@@ -20,31 +20,36 @@ const errorResult = (message: string) => ({
   content: [{ type: "text" as const, text: message }],
 });
 
+const UUID_VENDOR_PROBLEM =
+  "APPLE_PODCASTS_VENDOR_ID is set to a UUID. That is the account identifier from Podcasts Connect > Account > Details, not a Reporter vendor number: vendor numbers are digits, e.g. 87654321, and are issued with an Apple Podcasters Program membership. No request was made to Apple.";
+
 /**
  * What is wrong with the configured credentials before any request is made,
- * or undefined when nothing is. Names only the variables that are actually
- * missing, and never includes a credential's value.
+ * or undefined when nothing is. Reports every problem it finds, not just the
+ * first, and names variables without ever including a credential's value.
  */
 export function credentialProblem(client: ReporterClient): string | undefined {
+  const problems: string[] = [];
   const missing = client.missingCredentials;
   if (missing.length) {
     const names = missing.join(" and ");
     const [verb, pronoun] = missing.length > 1 ? ["are", "them"] : ["is", "it"];
-    return `Apple Podcasts credentials are not configured: ${names} ${verb} not set. Set ${pronoun} in the "env" block of your MCP client config and restart the client. Both APPLE_PODCASTS_ACCESS_TOKEN and APPLE_PODCASTS_VENDOR_ID require an Apple Podcasters Program membership — the token comes from Reporter's generateToken command and expires 180 days after you create it. See the Setup section of the README.`;
+    problems.push(
+      `Apple Podcasts credentials are not configured: ${names} ${verb} not set. Set ${pronoun} in the "env" block of your MCP client config and restart the client. Both APPLE_PODCASTS_ACCESS_TOKEN and APPLE_PODCASTS_VENDOR_ID require an Apple Podcasters Program membership — the token comes from Reporter's generateToken command and expires 180 days after you create it. See the Setup section of the README.`,
+    );
   }
-  if (!client.vendorIdLooksValid) {
-    return "APPLE_PODCASTS_VENDOR_ID must be digits only, e.g. 87654321. The value set contains other characters. If you copied the account UUID from Podcasts Connect > Account > Details, that is a different identifier: Reporter vendor numbers are issued with an Apple Podcasters Program membership. No request was made to Apple.";
-  }
-  return undefined;
+  if (client.vendorIdIsAccountUuid) problems.push(UUID_VENDOR_PROBLEM);
+  return problems.length ? problems.join(" ") : undefined;
 }
 
 /**
  * The stderr lines printed at startup when the credentials are not usable,
  * or an empty list when they are. Decided from the client, which trims, so a
- * whitespace-only value warns too. Like `credentialProblem`, it names
- * variables and never prints their values.
+ * whitespace-only value warns too. Like `credentialProblem`, it reports every
+ * problem and never prints a credential's value.
  */
 export function startupWarnings(client: ReporterClient): string[] {
+  const lines: string[] = [];
   const missing = client.missingCredentials;
   if (missing.length) {
     const sources = [
@@ -55,17 +60,17 @@ export function startupWarnings(client: ReporterClient): string[] {
         ? "The vendor number comes from the vendor relationship an Apple Podcasters Program membership creates."
         : null,
     ].filter(Boolean);
-    return [
+    lines.push(
       `Warning: ${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not set. Tools will error until configured.`,
       `${sources.join(" ")} Both credentials require an Apple Podcasters Program membership; a free Podcasts Connect account has neither. See README.md.`,
-    ];
+    );
   }
-  if (!client.vendorIdLooksValid) {
-    return [
-      "Warning: APPLE_PODCASTS_VENDOR_ID is not digits only. Tools will error until it is a Reporter vendor number, e.g. 87654321. See README.md.",
-    ];
+  if (client.vendorIdIsAccountUuid) {
+    lines.push(
+      "Warning: APPLE_PODCASTS_VENDOR_ID is a UUID, not a Reporter vendor number (digits, e.g. 87654321). Tools will error until it is replaced. See README.md.",
+    );
   }
-  return [];
+  return lines;
 }
 
 /**
@@ -101,7 +106,7 @@ const startArg = z
   .string()
   .optional()
   .describe(
-    "Start of the range, YYYY-MM-DD (or YYYY-MM for Monthly). Defaults to 7 days back for Daily, 7 weeks for Weekly, 6 months for Monthly — each sized to fit the default max_periods of 7.",
+    "Start of the range, YYYY-MM-DD (or YYYY-MM for Monthly). Defaults to 7 days back for Daily, 7 weeks for Weekly, and 6 calendar months for Monthly (the current, partial month counts as one) — each sized to fit the default max_periods of 7.",
   );
 
 const endArg = z

@@ -79,12 +79,17 @@ export class ReporterClient {
   }
 
   /**
-   * True when the vendor number is set and is digits only. Reporter vendor
-   * numbers are numeric; the common wrong value is the account UUID from
-   * Podcasts Connect > Account > Details, which has letters and hyphens.
+   * True when the vendor number is UUID-shaped, which is the documented wrong
+   * value: the account UUID from Podcasts Connect > Account > Details. Only
+   * that shape is rejected locally. Apple documents vendor numbers as digits,
+   * but no live account has confirmed it, so anything else goes to Reporter,
+   * and `apple_podcasts_check_access` can still list the vendors the token
+   * reads rather than being blocked by a guess.
    */
-  get vendorIdLooksValid(): boolean {
-    return /^\d+$/.test(this.vendorId);
+  get vendorIdIsAccountUuid(): boolean {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      this.vendorId,
+    );
   }
 
   /** The configured account number, if any. Surfaced by the access check. */
