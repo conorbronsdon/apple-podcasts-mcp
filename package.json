@@ -1,6 +1,6 @@
 {
   "name": "@conorbronsdon/apple-podcasts-mcp",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "MCP server for Apple Podcasts Connect owner analytics via the Reporter protocol — plays, followers, and per-episode listening. Not the public iTunes catalog.",
   "type": "module",
   "bin": {
