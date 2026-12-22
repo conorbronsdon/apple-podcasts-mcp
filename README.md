@@ -177,7 +177,7 @@ A working setup looks like this:
 }
 ```
 
-- `configuredVendorIsAuthorized: false` means the token works but `APPLE_PODCASTS_VENDOR_ID` is not one of `authorizedVendors`; `configuredVendorHint` says so, and says when the value is the account UUID. Use one from that list. This tool runs with any vendor value, so it works even when the others refuse a UUID.
+- `configuredVendorIsAuthorized: false` means the token works but `APPLE_PODCASTS_VENDOR_ID` is not one of `authorizedVendors`; `configuredVendorHint` says so, and says when the value is the account UUID. Use one from that list. If the vendor list comes back empty, `configuredVendorIsAuthorized` is absent, and the hint appears only for a UUID. This tool runs with any vendor value, so it works even when the others refuse a UUID.
 - `tokenExpiryNote` in place of `tokenExpires` means Apple did not return an expiry for this account. The token still works; track the 180-day date yourself.
 
 ### 5. If it fails

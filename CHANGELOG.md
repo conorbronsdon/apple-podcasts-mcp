@@ -2,6 +2,14 @@
 
 User-visible changes per release. Releases before 0.3.1 are described in their release pull requests and the [GitHub releases](https://github.com/conorbronsdon/apple-podcasts-mcp/releases).
 
+## Unreleased
+
+### Changed
+- `apple_podcasts_check_access` returns `configuredVendorHint` for a UUID-shaped vendor number even when the vendor list comes back empty. `configuredVendorIsAuthorized` stays absent in that case. (#35)
+
+### Fixed
+- The error for a `Sales.getVendors` reply that is not a vendor list points to Reporter's `viewToken` command, which is how Apple documents checking a token, instead of App Store Connect. (#36)
+
 ## 0.3.1
 
 Fixes and clearer setup errors. No tool was added, removed or renamed, and no input changed.
