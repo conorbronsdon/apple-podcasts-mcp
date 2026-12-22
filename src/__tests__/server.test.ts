@@ -646,7 +646,7 @@ describe("apple_podcasts_check_access", () => {
     expect(res.data).toBeUndefined();
     expect(res.text).not.toContain("tokenWorks");
     expect(res.text.split(" Body began: ")[0]).toBe(
-      "Apple Reporter error (0) on Sales.getVendors: Reporter answered with a body that is not a vendor list and carries no Reporter error code, so the token could not be verified. Possible causes: an HTML maintenance page, a proxy, firewall or captive-portal page, or a Reporter reply this server does not recognise. Retry later, or from a network that reaches reportingitc-reporter.apple.com directly; if it persists, check the token in App Store Connect.",
+      "Apple Reporter error (0) on Sales.getVendors: Reporter answered with a body that is not a vendor list and carries no Reporter error code, so the token could not be verified. Possible causes: an HTML maintenance page, a proxy, firewall or captive-portal page, or a Reporter reply this server does not recognise. Retry later, or from a network that reaches reportingitc-reporter.apple.com directly; if it persists, check the token with Reporter's viewToken command.",
     );
     // Stops at getVendors: viewToken is never asked to vouch for the token.
     expect(bodies.map(queryInputOf)).toEqual([
@@ -676,8 +676,23 @@ describe("apple_podcasts_check_access", () => {
     expect(empty.data.tokenWorks).toBe(true);
     expect(empty.data.authorizedVendors).toEqual([]);
     expect(empty.data.configuredVendorIsAuthorized).toBeUndefined();
+    expect(empty.data).not.toHaveProperty("configuredVendorHint");
     // viewToken is still consulted, so the expiry date is still reported.
     expect(empty.data.tokenExpires).toBe("2027-01-24");
+  });
+
+  it("gives the UUID hint on an empty vendor list, with no claim about authorization", async () => {
+    stubFetch((n) => textResponse(n === 0 ? "" : VIEW_TOKEN_TEXT));
+    const { data } = await callTool(
+      createServer(new ReporterClient("tok", "6f1c2e3a-0b4d-4c5e-9f00-123456789abc")),
+      "apple_podcasts_check_access",
+    );
+    expect(data.tokenWorks).toBe(true);
+    expect(data.authorizedVendors).toEqual([]);
+    expect(data).not.toHaveProperty("configuredVendorIsAuthorized");
+    expect(data.configuredVendorHint).toBe(
+      "APPLE_PODCASTS_VENDOR_ID is set to a UUID, which is the account identifier from Podcasts Connect > Account > Details, not a vendor number. Apple returned no vendor numbers for this token. Vendor numbers are digits and are issued with an Apple Podcasters Program membership.",
+    );
   });
 
   it("still succeeds when viewToken is unavailable for the account", async () => {

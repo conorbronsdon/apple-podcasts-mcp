@@ -309,7 +309,7 @@ describe("non-XML error envelopes under HTTP 200", () => {
 
 describe("getVendors on a body that is not a vendor list", () => {
   const NOT_A_VENDOR_LIST =
-    "Apple Reporter error (0) on Sales.getVendors: Reporter answered with a body that is not a vendor list and carries no Reporter error code, so the token could not be verified. Possible causes: an HTML maintenance page, a proxy, firewall or captive-portal page, or a Reporter reply this server does not recognise. Retry later, or from a network that reaches reportingitc-reporter.apple.com directly; if it persists, check the token in App Store Connect. Body began: ";
+    "Apple Reporter error (0) on Sales.getVendors: Reporter answered with a body that is not a vendor list and carries no Reporter error code, so the token could not be verified. Possible causes: an HTML maintenance page, a proxy, firewall or captive-portal page, or a Reporter reply this server does not recognise. Retry later, or from a network that reaches reportingitc-reporter.apple.com directly; if it persists, check the token with Reporter's viewToken command. Body began: ";
 
   it("throws on an HTML maintenance page under HTTP 200 instead of returning []", async () => {
     stubFetch(() => htmlResponse(HTML_MAINTENANCE_PAGE));
