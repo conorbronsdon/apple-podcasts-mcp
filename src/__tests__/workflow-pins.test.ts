@@ -35,14 +35,14 @@ function pinProblems(yaml: string): string[] {
   const bad: string[] = [];
   for (const line of structuralLines(yaml)) {
     const step = line.match(/^\s*(?:-\s+)?["']?uses["']?:\s*["']?([^\s"'#]+)["']?\s*(#.*)?$/);
-    const flow = step ? null : line.match(/^\s*-\s*\{[^}]*?\buses["']?:\s*["']?([^\s"'#,}]+)/);
-    const ref = (step ?? flow)?.[1];
+    const flow = step ? null : line.match(/^\s*-\s*\{[^}]*?\buses["']?:\s*["']?([^\s"'#,}]+)[^#]*(#.*)?$/);
+    const [, ref, comment] = step ?? flow ?? [];
     if (!ref) continue;
     if (ref.startsWith("./")) {
       if (ref.includes("@")) bad.push(ref);
     } else if (ref.startsWith("docker://")) {
       if (!/^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/.test(ref)) bad.push(ref);
-    } else if (!/^[^@]+@[0-9a-f]{40}$/.test(ref) || (step && !/#\s*v?\d/.test(step[2] ?? ""))) {
+    } else if (!/^[^@]+@[0-9a-f]{40}$/.test(ref) || !/#\s*v?\d/.test(comment ?? "")) {
       bad.push(ref);
     }
   }
@@ -59,12 +59,17 @@ function topLevelPermissions(yaml: string): boolean {
   return value ? !["~", "null"].includes(value) : /^\s+\S/.test(lines[at + 1] ?? "");
 }
 
-/** True when dependabot.yml has a github-actions entry with a schedule of its own. */
+/** True when dependabot.yml has a github-actions entry for the repository root with a schedule of its own. */
 function watchesActions(yaml: string): boolean {
   const body = yaml.replace(/\r\n/g, "\n").split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
   return body
     .split(/^\s*-\s+(?=package-ecosystem:)/m)
-    .some((e) => /^package-ecosystem:\s*["']?github-actions["']?\s*$/m.test(e) && /^\s*schedule:\s*\n\s+interval:\s*\S/m.test(e));
+    .some(
+      (e) =>
+        /^package-ecosystem:\s*["']?github-actions["']?\s*$/m.test(e) &&
+        /^\s*directory:\s*["']?\/["']?\s*$/m.test(e) &&
+        /^\s*schedule:\s*\n\s+interval:\s*\S/m.test(e),
+    );
 }
 
 const yamlFiles = (dir: string): string[] =>
@@ -86,6 +91,7 @@ describe("the guard itself", () => {
     ["a doubled ref", `      - uses: owner/action@${SHA}@${SHA} # v1`],
     ["a suffixed SHA", `      - uses: owner/action@v1+${SHA} # v1`],
     ["a pin with no version comment", `      - uses: owner/action@${SHA}`],
+    ["a flow-mapping pin with no version comment", `      - {uses: owner/action@${SHA}}`],
     ["a flow-mapping step", "      - {uses: actions/checkout@v7, with: {fetch-depth: 0}}"],
     ["a quoted key", '      - "uses": actions/checkout@v7'],
     ["a step whose name is a block scalar", "      - name: >-\n          Check out\n        uses: actions/checkout@v7"],
@@ -96,7 +102,7 @@ describe("the guard itself", () => {
   it("accepts full pins, local actions, digests and script text", () => {
     const yaml = [
       `      - uses: actions/checkout@${SHA} # v7.0.1`,
-      `      - {uses: actions/checkout@${SHA}}`,
+      `      - {uses: actions/checkout@${SHA}, with: {fetch-depth: 0}} # v7.0.1`,
       "      - uses: ./.github/actions/local",
       `      - uses: docker://alpine@sha256:${"b".repeat(64)}`,
       "      - run: |",
@@ -114,12 +120,13 @@ describe("the guard itself", () => {
     expect(topLevelPermissions("# permissions: read-all\njobs:\n")).toBe(false);
   });
 
-  it("needs the github-actions entry to have its own schedule", () => {
-    const entry = (name: string, schedule: boolean) =>
-      `  - package-ecosystem: ${name}\n    directory: "/"\n${schedule ? "    schedule:\n      interval: weekly\n" : ""}`;
+  it("needs a github-actions entry for the root, with its own schedule", () => {
+    const entry = (name: string, schedule: boolean, directory = "/") =>
+      `  - package-ecosystem: ${name}\n    directory: "${directory}"\n${schedule ? "    schedule:\n      interval: weekly\n" : ""}`;
     expect(watchesActions(`updates:\n${entry("github-actions", true)}`)).toBe(true);
     expect(watchesActions(`updates:\n${entry("github-actions", false)}${entry("npm", true)}`)).toBe(false);
     expect(watchesActions(`updates:\n${entry("npm", true)}`)).toBe(false);
+    expect(watchesActions(`updates:\n${entry("github-actions", true, "/other")}`)).toBe(false);
   });
 });
 
