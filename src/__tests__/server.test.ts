@@ -691,7 +691,7 @@ describe("apple_podcasts_check_access", () => {
     expect(data.authorizedVendors).toEqual([]);
     expect(data).not.toHaveProperty("configuredVendorIsAuthorized");
     expect(data.configuredVendorHint).toBe(
-      "APPLE_PODCASTS_VENDOR_ID is set to a UUID, which is the account identifier from Podcasts Connect > Account > Details, not a vendor number. Apple returned no vendor numbers for this token. Vendor numbers are digits and are issued with an Apple Podcasters Program membership.",
+      "APPLE_PODCASTS_VENDOR_ID is set to a UUID, which is the account identifier from Podcasts Connect > Account > Details, not a vendor number. The vendor list came back empty, which does not say why. Vendor numbers are digits and are issued with an Apple Podcasters Program membership.",
     );
   });
 

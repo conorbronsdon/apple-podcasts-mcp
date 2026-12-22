@@ -241,14 +241,14 @@ export function createServer(
           ? vendors.includes(configured)
           : undefined;
         // The UUID half needs no vendor list: the value is the wrong kind of
-        // identifier whatever Apple returned. With an empty list there is no
+        // identifier whatever came back. With an empty list there is no
         // authorizedVendors entry to point at, so that sentence changes, and
         // configuredVendorIsAuthorized stays unset.
         const configuredVendorHint = client.vendorIdIsAccountUuid
           ? `APPLE_PODCASTS_VENDOR_ID is set to a UUID, which is the account identifier from Podcasts Connect > Account > Details, not a vendor number. ${
               vendors.length
                 ? "Set it to one of authorizedVendors and restart the MCP client."
-                : "Apple returned no vendor numbers for this token. Vendor numbers are digits and are issued with an Apple Podcasters Program membership."
+                : "The vendor list came back empty, which does not say why. Vendor numbers are digits and are issued with an Apple Podcasters Program membership."
             }`
           : configuredVendorIsAuthorized === false
             ? "APPLE_PODCASTS_VENDOR_ID is not one of authorizedVendors. Set it to one of them and restart the MCP client."
