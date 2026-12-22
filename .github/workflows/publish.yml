@@ -41,6 +41,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
+          # No later step uses git against the remote; the release step has its own GH_TOKEN.
+          persist-credentials: false
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -171,9 +173,13 @@ jobs:
 
       - name: Publish to the MCP registry
         if: steps.registry.outputs.changed == 'true'
-        # Pinned: an unpinned /latest/ URL silently changes the CLI under CI.
+        # Pinned: an unpinned /latest/ URL silently changes the CLI under CI. The hash is
+        # from registry_1.8.0_checksums.txt in the same release; update both together.
         run: |
-          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.0/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ARCHIVE="$RUNNER_TEMP/mcp-publisher.tar.gz"
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.0/mcp-publisher_linux_amd64.tar.gz" -o "$ARCHIVE"
+          echo "1370446bbe74d562608e8005a6ccce02d146a661fbd78674e11cc70b9618d6cf  $ARCHIVE" | sha256sum -c -
+          tar xzf "$ARCHIVE" mcp-publisher
           ./mcp-publisher login github-oidc
           ./mcp-publisher publish
 
