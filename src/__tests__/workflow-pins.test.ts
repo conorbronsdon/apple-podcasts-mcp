@@ -57,17 +57,11 @@ function topLevelPermissions(yaml: string): boolean {
   return value ? !["~", "null"].includes(value) : /^\s+\S/.test(lines[at + 1] ?? "");
 }
 
-/** True when dependabot.yml has a github-actions entry for the repository root with a schedule of its own. */
+/** True when dependabot.yml has a github-actions entry for the repository root with a schedule, in this one layout. */
 function watchesActions(yaml: string): boolean {
-  const body = yaml.replace(/\r\n/g, "\n").split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
-  return body
-    .split(/^\s*-\s+(?=package-ecosystem:)/m)
-    .some(
-      (e) =>
-        /^package-ecosystem:\s*["']?github-actions["']?\s*$/m.test(e) &&
-        /^\s*directory:\s*["']?\/["']?\s*$/m.test(e) &&
-        /^\s*schedule:\s*\n\s+interval:\s*\S/m.test(e),
-    );
+  return /^( *)- package-ecosystem: ["']?github-actions["']?\n\1  directory: ["']?\/["']?\n\1  schedule:\n\1    interval: \w+$/m.test(
+    yaml.replace(/\r\n/g, "\n"),
+  );
 }
 
 const yamlFiles = (dir: string): string[] =>
@@ -131,6 +125,9 @@ describe("the guard itself", () => {
     expect(watchesActions(`updates:\n${entry("github-actions", false)}${entry("npm", true)}`)).toBe(false);
     expect(watchesActions(`updates:\n${entry("npm", true)}`)).toBe(false);
     expect(watchesActions(`updates:\n${entry("github-actions", true, "/other")}`)).toBe(false);
+    const npm = '  - directory: "/"\n    package-ecosystem: npm\n    schedule:\n      interval: weekly\n';
+    expect(watchesActions(`updates:\n${entry("github-actions", false)}${npm}`)).toBe(false);
+    expect(watchesActions(`updates:\n${entry("github-actions", true).replace(/^/gm, "#")}`)).toBe(false);
   });
 });
 
