@@ -30,31 +30,29 @@ function structuralLines(yaml: string): string[] {
   return out;
 }
 
-/** Every `uses:` that is not a full-SHA pin with a version comment. */
+/**
+ * Every line with a `uses:` key that is not written exactly one of these ways:
+ *   uses: owner/action@<40-hex SHA> # v1.2.3
+ *   uses: ./.github/actions/<name>  (or ./.github/workflows/<file>; both folders are scanned here)
+ *   uses: docker://image@sha256:<digest>
+ * Any other YAML spelling (flow mapping, anchor, quoted key) is refused rather than parsed, so nothing slips past.
+ */
 function pinProblems(yaml: string): string[] {
-  const bad: string[] = [];
-  for (const line of structuralLines(yaml)) {
-    const step = line.match(/^\s*(?:-\s+)?["']?uses["']?:\s*["']?([^\s"'#]+)["']?\s*(#.*)?$/);
-    const flow = step ? null : line.match(/^\s*-\s*\{[^}]*?\buses["']?:\s*["']?([^\s"'#,}]+)[^#]*(#.*)?$/);
-    const [, ref, comment] = step ?? flow ?? [];
-    if (!ref) continue;
-    if (ref.startsWith("./")) {
-      if (ref.includes("@")) bad.push(ref);
-    } else if (ref.startsWith("docker://")) {
-      if (!/^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/.test(ref)) bad.push(ref);
-    } else if (!/^[^@]+@[0-9a-f]{40}$/.test(ref) || !/#\s*v?\d/.test(comment ?? "")) {
-      bad.push(ref);
-    }
-  }
-  return bad;
+  return structuralLines(yaml)
+    .filter((line) => !line.trimStart().startsWith("#") && /\buses["']?\s*:/.test(line.replace(/\s#.*$/, "")))
+    .filter(
+      (line) =>
+        !/^\s*(?:-\s+)?uses:\s+[^\s@"'&*!{]+@[0-9a-f]{40}\s+#\s*v\d\S*\s*$/.test(line) &&
+        !/^\s*(?:-\s+)?uses:\s+\.\/\.github\/(?:actions|workflows)\/[\w./-]+\s*(?:#.*)?$/.test(line) &&
+        !/^\s*(?:-\s+)?uses:\s+docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}\s*(?:#.*)?$/.test(line),
+    );
 }
 
-/** True when `permissions:` is a top-level key above `jobs:` with a value. */
+/** True when `permissions:` is a top-level key with a value. */
 function topLevelPermissions(yaml: string): boolean {
   const lines = structuralLines(yaml).filter((l) => l.trim() && !l.trimStart().startsWith("#"));
   const at = lines.findIndex((l) => /^permissions:/.test(l));
-  const jobs = lines.findIndex((l) => /^jobs:/.test(l));
-  if (at < 0 || (jobs >= 0 && jobs < at)) return false;
+  if (at < 0) return false;
   const value = lines[at].replace(/^permissions:/, "").replace(/#.*$/, "").trim();
   return value ? !["~", "null"].includes(value) : /^\s+\S/.test(lines[at + 1] ?? "");
 }
@@ -91,7 +89,12 @@ describe("the guard itself", () => {
     ["a doubled ref", `      - uses: owner/action@${SHA}@${SHA} # v1`],
     ["a suffixed SHA", `      - uses: owner/action@v1+${SHA} # v1`],
     ["a pin with no version comment", `      - uses: owner/action@${SHA}`],
-    ["a flow-mapping pin with no version comment", `      - {uses: owner/action@${SHA}}`],
+    ["a date in place of a version", `      - uses: owner/action@${SHA} # 2026-12-22`],
+    ["a pinned flow-mapping step", `      - {uses: owner/action@${SHA}} # v1`],
+    ["a flow-mapping job", "  deploy: {uses: owner/repo/.github/workflows/deploy.yml@main}"],
+    ["a space before the colon", "      - uses : actions/checkout@v7"],
+    ["an anchored ref", "      - uses: &checkout actions/checkout@v7"],
+    ["a local action outside .github", "      - uses: ./actions/build"],
     ["a flow-mapping step", "      - {uses: actions/checkout@v7, with: {fetch-depth: 0}}"],
     ["a quoted key", '      - "uses": actions/checkout@v7'],
     ["a step whose name is a block scalar", "      - name: >-\n          Check out\n        uses: actions/checkout@v7"],
@@ -102,7 +105,7 @@ describe("the guard itself", () => {
   it("accepts full pins, local actions, digests and script text", () => {
     const yaml = [
       `      - uses: actions/checkout@${SHA} # v7.0.1`,
-      `      - {uses: actions/checkout@${SHA}, with: {fetch-depth: 0}} # v7.0.1`,
+      "        # uses: actions/checkout@v7",
       "      - uses: ./.github/actions/local",
       `      - uses: docker://alpine@sha256:${"b".repeat(64)}`,
       "      - run: |",
@@ -118,6 +121,7 @@ describe("the guard itself", () => {
     expect(topLevelPermissions("permissions:\njobs:\n")).toBe(false);
     expect(topLevelPermissions("jobs:\n  a:\n    permissions:\n      contents: read\n")).toBe(false);
     expect(topLevelPermissions("# permissions: read-all\njobs:\n")).toBe(false);
+    expect(topLevelPermissions("jobs:\n  a: {}\npermissions: read-all\n")).toBe(true);
   });
 
   it("needs a github-actions entry for the root, with its own schedule", () => {
