@@ -31,21 +31,16 @@ function structuralLines(yaml: string): string[] {
 }
 
 /**
- * Every line with a `uses:` key that is not written exactly one of these ways:
- *   uses: owner/action@<40-hex SHA> # v1.2.3
- *   uses: ./.github/actions/<name>  (or ./.github/workflows/<file>; both folders are scanned here)
- *   uses: docker://image@sha256:<digest>
- * Any other YAML spelling (flow mapping, anchor, quoted key) is refused rather than parsed, so nothing slips past.
+ * Every line that mentions a `uses:` key, unless it is exactly `uses: owner/action@<40-hex SHA> # v1.2.3`.
+ * This repo has no local or Docker actions, so those are refused too, as is any other YAML spelling. A one-line
+ * `run:` that mentions `uses:` is also refused; write it as a block scalar.
  */
 function pinProblems(yaml: string): string[] {
-  return structuralLines(yaml)
-    .filter((line) => !line.trimStart().startsWith("#") && /\buses["']?\s*:/.test(line.replace(/\s#.*$/, "")))
-    .filter(
-      (line) =>
-        !/^\s*(?:-\s+)?uses:\s+[^\s@"'&*!{]+@[0-9a-f]{40}\s+#\s*v\d\S*\s*$/.test(line) &&
-        !/^\s*(?:-\s+)?uses:\s+\.\/\.github\/(?:actions|workflows)\/[\w./-]+\s*(?:#.*)?$/.test(line) &&
-        !/^\s*(?:-\s+)?uses:\s+docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}\s*(?:#.*)?$/.test(line),
-    );
+  return structuralLines(yaml).filter(
+    (line) =>
+      /\buses["']?\s*:/.test(line.replace(/(^|\s)#.*$/, "")) &&
+      !/^\s*(?:-\s+)?uses:\s+[\w-]+(?:\/[\w.-]+)+@[0-9a-f]{40}\s+#\s*v\d\S*\s*$/.test(line),
+  );
 }
 
 /** True when `permissions:` is a top-level key with a value. */
@@ -72,7 +67,6 @@ const yamlFiles = (dir: string): string[] =>
     : [];
 
 const workflows = yamlFiles(join(GITHUB_DIR, "workflows"));
-const actions = yamlFiles(join(GITHUB_DIR, "actions"));
 const SHA = "a".repeat(40);
 
 describe("the guard itself", () => {
@@ -88,20 +82,17 @@ describe("the guard itself", () => {
     ["a flow-mapping job", "  deploy: {uses: owner/repo/.github/workflows/deploy.yml@main}"],
     ["a space before the colon", "      - uses : actions/checkout@v7"],
     ["an anchored ref", "      - uses: &checkout actions/checkout@v7"],
-    ["a local action outside .github", "      - uses: ./actions/build"],
+    ["a local action", "      - uses: ./.github/actions/../../actions/build"],
     ["a flow-mapping step", "      - {uses: actions/checkout@v7, with: {fetch-depth: 0}}"],
     ["a quoted key", '      - "uses": actions/checkout@v7'],
     ["a step whose name is a block scalar", "      - name: >-\n          Check out\n        uses: actions/checkout@v7"],
     ["a docker tag", "      - uses: docker://alpine:3.20"],
-    ["a ref on a local action", "      - uses: ./.github/actions/x@v1"],
   ])("flags %s", (_, yaml) => expect(pinProblems(yaml)).toHaveLength(1));
 
-  it("accepts full pins, local actions, digests and script text", () => {
+  it("accepts full pins, comments and script text", () => {
     const yaml = [
       `      - uses: actions/checkout@${SHA} # v7.0.1`,
       "        # uses: actions/checkout@v7",
-      "      - uses: ./.github/actions/local",
-      `      - uses: docker://alpine@sha256:${"b".repeat(64)}`,
       "      - run: |",
       "          echo 'uses: actions/checkout@v7'",
       "          uses: actions/checkout@v7",
@@ -134,7 +125,7 @@ describe("the guard itself", () => {
 describe(".github", () => {
   it("has workflows to check", () => expect(workflows.length).toBeGreaterThan(0));
 
-  it.each([...workflows, ...actions])("pins every action: %s", (file) => {
+  it.each(workflows)("pins every action: %s", (file) => {
     expect(pinProblems(readFileSync(file, "utf8"))).toEqual([]);
   });
 
