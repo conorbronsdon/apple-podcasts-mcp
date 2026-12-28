@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Social preview</title>
+<!-- Values are the illustrative episode in the README worked example; the engaged definition is from "What the metrics mean". -->
+<!-- Render with card.py from https://github.com/conorbronsdon/agent-skills/tree/main/social-preview -->
+<style>
+:root{--bg:#eef3f6;--ink:#14202b;--muted:#51606d;--panel:#ffffff;--accent:#5cc8ff;--deep:#07699f;--line:#d5dfe6;
+  --sans:Inter,"Segoe UI","Helvetica Neue",Arial,sans-serif;--mono:"JetBrains Mono",Consolas,Menlo,"DejaVu Sans Mono",monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1280px;height:640px;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);display:grid;grid-template-columns:530px 1fr;gap:50px;padding:64px}
+.copy{display:flex;flex-direction:column}
+h1{font:700 54px/1.05 var(--mono);letter-spacing:-2px;white-space:nowrap}
+.headline{font-size:42px;line-height:1.2;font-weight:600;margin-top:30px}
+.support{font-size:25px;line-height:1.4;color:var(--muted);margin-top:22px}
+.foot{margin-top:auto;font-size:21px;color:var(--muted)}
+.panel{align-self:center;background:var(--panel);border-top:6px solid var(--accent);border-radius:4px;padding:30px 32px}
+.panel{padding:28px 32px}.cap{display:flex;justify-content:space-between;font-size:22px;color:var(--muted);margin-bottom:22px}.cap b{color:var(--ink);font-weight:700}
+.bar{margin-bottom:16px}.bar p{font-size:25px;line-height:1.25;margin-bottom:5px}.bar div{height:50px;display:flex;align-items:center;justify-content:flex-end;padding-right:16px;font:700 33px var(--sans)}
+.def{font-size:23px;line-height:1.35;color:var(--muted);border-top:2px solid var(--line);padding-top:16px}
+</style></head><body>
+<div class="copy">
+  <h1>apple-podcasts-mcp</h1>
+  <p class="headline">A play is not<br>the same as a listen</p>
+  <p class="support">Read-only MCP server for Apple Podcasts Connect. Not yet tested on a live account.</p>
+  <p class="foot">Conor Bronsdon &middot; Chain of Thought</p>
+</div>
+<div class="panel"><div class="cap"><b>One episode</b><span>illustrative values</span></div><div class="bar"><p>Plays</p><div style="width:100.0%;background:#b9cfdc">830</div></div><div class="bar"><p>Unique listeners</p><div style="width:76.5%;background:#8cc9e8">635</div></div><div class="bar"><p>Engaged listeners</p><div style="width:63.9%;background:#5cc8ff">530</div></div><p class="def">Engaged: at least 20 minutes or 40%</p></div>
+</body></html>
