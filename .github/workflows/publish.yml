@@ -44,7 +44,7 @@ jobs:
           # No later step uses git against the remote; the release step has its own GH_TOKEN.
           persist-credentials: false
 
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Node 24 ships npm >=11.5.1 with sigstore intact; self-upgrading npm on the
           # Node 22 runner broke provenance publish ("Cannot find module sigstore").
