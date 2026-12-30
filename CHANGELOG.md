@@ -4,10 +4,22 @@ User-visible changes per release. Releases before 0.3.1 are described in their r
 
 ## Unreleased
 
+### Added
+- `apple_podcasts_summary` returns per-show totals in `shows` when the vendor number covers more than one show, and `apple_podcasts_episodes` adds `showName`. Before, several shows were added together with nothing saying so.
+- `listenersNote` says when a listener total counts the same device more than once, and `withheldNote` says when Apple left small values blank.
+- Each entry in `missing` and `missingPeriods` carries Apple's `code` and its own reason: past the retention window (209), temporarily unavailable (211), or not published (213).
+
 ### Changed
+- When a report is delayed (code 117) partway through a range, the periods already fetched are returned instead of being thrown away. The error now says the reports are delayed and quotes Apple's retry time, instead of blaming throttling.
+- HTTP 429 and 503 are reported under their own status instead of as Reporter code 117.
 - `apple_podcasts_check_access` returns `configuredVendorHint` for a UUID-shaped vendor number even when the vendor list comes back empty. `configuredVendorIsAuthorized` stays absent in that case. (#35)
 
 ### Fixed
+- Engaged listeners, time listened and episode IDs are read from the column names Apple documents (`Total Engaged Listeners`, `Total Listening Hours`, `Episode Identifier`). They were not recognised before, so those metrics were missing, ranking by engaged listeners did nothing, and episodes with the same title were merged.
+- `schemaNote` names a metric that matched no column even when others did.
+- A metric Apple left blank, because its value is under 5, is no longer returned as 0.
+- A web page or other non-report reply to `Sales.getReport` is an error that quotes the start of the body, with tokens redacted. It used to be parsed as a report, blamed on renamed columns, and shown unredacted.
+- Account errors point to Reporter's `Sales.getAccounts` command, which lists account numbers, instead of `viewToken`, which does not. Code 216 is handled like 215.
 - The error for a `Sales.getVendors` reply that is not a vendor list points to Reporter's `viewToken` command, which is how Apple documents checking a token, instead of App Store Connect. (#36)
 
 ## 0.3.1

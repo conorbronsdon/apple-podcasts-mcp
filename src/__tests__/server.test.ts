@@ -329,7 +329,7 @@ describe("apple_podcasts_summary", () => {
     );
     expect(data.periodsReturned).toBe(2);
     expect(data.missingPeriods).toEqual([
-      { date: "20260727", reason: "no report published for this period" },
+      { date: "20260727", code: 213, reason: "no report published for this period" },
     ]);
   });
 
@@ -388,7 +388,7 @@ describe("apple_podcasts_summary", () => {
 
     expect(data.series[0].metrics.followers).toBe(9430);
     expect(data.resolvedColumns.followers).toBe("Followers");
-    expect(data.schemaNote).toBeUndefined();
+    expect(data.schemaNote).not.toMatch(/None of the known metric columns/);
     // No flow metric resolved, so there is genuinely nothing to total.
     expect(data.totals).toBeUndefined();
     expect(data.totalsNote).toBeUndefined();

@@ -41,9 +41,9 @@ It also does not cover:
 | Tool | What it returns |
 |------|-----------------|
 | `apple_podcasts_check_access` | Whether the token works, which vendor numbers it can read, and the token expiry when Apple returns one. No listening data. |
-| `apple_podcasts_summary` | Show-level plays, unique listeners, engaged listeners, and followers over a date range, per period and totalled. Listener counts are devices, not people — see [What the metrics mean](#what-the-metrics-mean). |
-| `apple_podcasts_episodes` | Per-episode plays and listener counts over a date range, rolled up across periods and ranked. |
-| `apple_podcasts_followers` | Follower value per period across a range, with the change over the window. |
+| `apple_podcasts_summary` | Show-level plays, unique listeners, engaged listeners, and time listened over a date range, per period and totalled, with per-show totals when the vendor number covers several shows. Listener counts are devices, not people — see [What the metrics mean](#what-the-metrics-mean). |
+| `apple_podcasts_episodes` | Per-episode plays, listener counts and time listened over a date range, rolled up across periods and ranked. |
+| `apple_podcasts_followers` | Follower value per period across a range, with the change over the window, if your report has a follower column. Apple's field list [does not include one](#about-the-column-names). |
 
 There is deliberately no "fetch the raw report" tool. Reporter returns one report per date, each with a row per episode and, in the non-worldwide variants, a row per storefront per episode. A month of that is tens of thousands of rows, and handing it to an agent verbatim is how you spend a context window on tab-separated text.
 
@@ -64,7 +64,13 @@ Apple's numbers are not headcounts. Podcasts Connect Analytics aggregates "liste
 - **Plays** — times someone pressed play on an episode.
 - **Unique listeners** — devices that played more than zero seconds.
 - **Engaged listeners** — devices that played at least **20 minutes or 40%** of an episode. That is Apple's threshold for depth. It is not a completion rate, and 40% of an episode is not finishing it.
+- **Time listened** — Apple's `Total Listening Hours`, in hours.
 - **Followers** — a level, not a flow. See [About the column names](#about-the-column-names) for why this one needs care.
+
+Two things to know before quoting a number:
+
+- **Listener totals over several periods are not a unique audience.** A device that listens on three days is in three daily counts, so a seven-day Daily total counts it three times. For unique listeners over a week or a month, ask for one Weekly or Monthly period. The response carries a `listenersNote` when this applies.
+- **Missing is not zero.** Apple [adds noise and withholds small numbers](https://podcasters.apple.com/support/5538-protecting-privacy-listening-reports): a value under 5 is blank, and a row with under 5 listeners is dropped. Those metrics are left out of the response, sums are lower bounds, and a `withheldNote` says so.
 
 ## Setup
 
@@ -72,7 +78,14 @@ Apple's numbers are not headcounts. Podcasts Connect Analytics aggregates "liste
 
 Both come from the Reporter side of Apple Podcasts, which requires an **Apple Podcasters Program** membership — see the note at the top. A free Podcasts Connect account has neither.
 
-Enrolled accounts get their vendor number and access token through Apple's Reporter tooling, documented in the [Reporter User Guide](https://help.apple.com/itc/podcastsreporterguide/en.lproj/static.html). Reporter's `generateToken` command issues the access token; `viewToken` shows the current one and its expiry.
+Enrolled accounts get their vendor number and access token through Apple's Reporter tooling, documented in the [Reporter User Guide](https://help.apple.com/itc/podcastsreporterguide/en.lproj/static.html). Reporter needs Java 1.8 or later, and only for these one-off commands:
+
+```bash
+java -jar Reporter.jar p=Reporter.properties Sales.generateToken   # asks for your Apple login, prints the token and its expiry date
+java -jar Reporter.jar p=Reporter.properties Sales.getVendors      # lists your vendor numbers, once the token is in Reporter.properties
+```
+
+`Sales.viewToken` shows the current token and its expiry. Listening reports need the Admin, Finance or Legal role in Podcasts Connect.
 
 Two constraints from Apple's documentation that will bite you:
 
@@ -191,15 +204,17 @@ Every message below is one this server produces. Reporter errors start with `App
 | `Apple Reporter error (123) … Access token is expired` | The token is past its 180 days. | [Rotate it](#token-rotation-every-180-days). |
 | `Apple Reporter error (124)`, `(125)` or `(132)`, or HTTP 401/403: `Access token is missing, malformed, or rejected` | Apple rejected the token. | Copy the whole token again. A token is also replaced when anyone generates a new one on the same Apple Account; Apple's documentation does not say which code that returns, so check this too. |
 | `Apple Reporter error (200)` or `(300)`: `Invalid vendor number` | The token works but cannot read this vendor number. | Run `apple_podcasts_check_access` and use one of `authorizedVendors`. |
-| `Apple Reporter error (214)`: `This access token has access to more than one Apple account` | Reporter will not pick an account for you. | Set `APPLE_PODCASTS_ACCOUNT_ID`. |
-| `Apple Reporter error (215)`: `Account number … is not one this access token can read` | `APPLE_PODCASTS_ACCOUNT_ID` is wrong. | Correct it, or unset it if the token reaches only one account. |
+| `Apple Reporter error (214)`: `This access token has access to more than one Apple account` | Reporter will not pick an account for you. | Set `APPLE_PODCASTS_ACCOUNT_ID`. `Sales.getAccounts` in Reporter lists the numbers. |
+| `Apple Reporter error (215)` or `(216)`: `Account number … is not one this access token can read` | `APPLE_PODCASTS_ACCOUNT_ID` is wrong. | Correct it, or unset it if the token reaches only one account. |
 | `Apple Reporter error (0) on Sales.getVendors: Reporter answered with a body that is not a vendor list` | Something other than Reporter answered: a proxy, firewall, captive portal or maintenance page. | Retry later, or from a network that reaches `reportingitc-reporter.apple.com` directly. |
 | `Apple Reporter error (0) … Network error reaching Reporter` | The request did not reach Apple (DNS, TLS, offline, or the 60-second timeout). | Check the network from the machine running the server. |
-| `Apple Reporter error (117)`, or HTTP 429/503: `Apple is throttling requests` | Too many calls, or reports are delayed. | Narrow the range or lower `max_periods`, and retry later. |
+| `Apple Reporter error (0) on Sales.getReport: Reporter answered with a body that is not a tab-separated report` | As above: something other than Reporter answered, or Reporter replied in a form this server does not know. The message quotes the start of the body. | Retry from another network. If the body looks like Apple's, please open an issue with it, minus anything private. |
+| `Apple Reporter error (117)`: `Apple's reports are delayed` | Apple is late producing the report. The message quotes Apple's retry time if it gave one. | Wait, or use an earlier end date. |
+| `Apple Reporter error (429)` or `(503)`: `Apple is throttling requests` | Too many calls, or Reporter is down. | Narrow the range or lower `max_periods`, and retry later. |
 | `Invalid arguments for tool …` | An argument is out of range, e.g. `max_periods` above 31. | Fix the argument; nothing was sent. |
 | `Could not parse start date` / `Could not parse end date` | The date is not `YYYY-MM-DD` (or `YYYY-MM` for Monthly), or is not a real calendar day. | Fix the date. |
 
-A response with a `note` that begins `No request was made to Apple` is not an error: the range contains no report date (for example, a Weekly range with no Sunday in it). A `note` that begins `Apple returned no report` means the requests were made and Apple had nothing for those dates, usually because of the one-to-two day publishing lag.
+A response with a `note` that begins `No request was made to Apple` is not an error: the range contains no report date (for example, a Weekly range with no Sunday in it). A `note` that begins `Apple returned no report` means the requests were made and Apple had nothing for those dates. `missing` gives the reason for each one: not published, past the retention window (daily 365 days, weekly 52 weeks, monthly 12 months), or temporarily unavailable.
 
 ## Token rotation, every 180 days
 
@@ -274,14 +289,15 @@ Then `apple_podcasts_episodes` over the same range, `sort_by: "engagedListeners"
 
 ## About the column names
 
-Apple does not publish the column layout for the podcast listening reports, and has renamed columns between report versions. So this server does not hardcode column names. Each metric resolves through an alias table (`src/tsv.ts`), and every response reports:
+Apple publishes the [field list for the listening reports](https://podcasters.apple.com/support/5387-subscription-reports-fields-definitions): `Total Plays`, `Total Listeners`, `Total Engaged Listeners`, `Total Listening Hours`, `Episode Identifier` and so on. No live report has been checked against that list, so this server does not hardcode names. Each metric resolves through an alias table (`src/tsv.ts`) that tries Apple's documented name first, and responses report:
 
-- `resolvedColumns` — which column each metric actually matched in your report.
-- `unmappedColumns` — columns present in the report that matched nothing known.
+- `resolvedColumns` — which column each metric actually matched in your report. `timeListened` is in hours when it matched `Total Listening Hours`.
+- `unmappedColumns` — columns present in the report that this server does not use. Apple's subscriber, non-subscriber and connected breakdowns land here.
+- `schemaNote` — present when a metric matched no column, naming the metric. It is unknown, not zero.
 
-If Apple renames a column, `apple_podcasts_summary` and `apple_podcasts_episodes` return a `schemaNote` alongside the unmapped name, not a quiet zero. If you see a metric you care about sitting in `unmappedColumns`, open an issue with the column name and it goes in the alias table.
+If `schemaNote` appears and a renamed column is sitting in `unmappedColumns`, open an issue with the column name and it goes in the alias table.
 
-The same caution applies to followers. Apple's follower column has been both a running total and a per-period count. `apple_podcasts_followers` returns `resolvedColumn`, `change` (latest minus first), and `sumAcrossPeriods`, and tells you which to read for which case rather than guessing on your behalf.
+**Followers may not be available at all.** Apple's Reporter guide says the listening reports cover follower activity, but its field list has no follower column. If your report has none, `apple_podcasts_followers` says so, and the numbers are in the Analytics section of Podcasts Connect. If it has one, the tool returns `resolvedColumn`, `change` (latest minus first) and `sumAcrossPeriods`, and tells you which to read for a running total and which for a per-period count.
 
 ## Errors
 
@@ -292,13 +308,14 @@ Reporter is not REST. It answers most failures with a numeric code in the body, 
 | `TokenExpiredError` | 123 | The 180-day clock ran out. Rotate. |
 | `TokenInvalidError` | 124, 125, 132, HTTP 401/403 | Token missing, malformed, or rejected. |
 | `VendorError` | 200, 300 | The vendor number is not one this token can read. Run `apple_podcasts_check_access`. |
-| `AccountError` | 214, 215 | The token reaches several Apple accounts and Reporter will not choose, or the account number given is wrong. Set `APPLE_PODCASTS_ACCOUNT_ID`. |
-| `NoDataError` | 209, 211, 213 | Valid request, no report for that period. Routine — reports lag, and quiet periods produce nothing. |
-| `RateLimitError` | 117, HTTP 429/503 | Apple is throttling or reports are delayed. Narrow the range. |
+| `AccountError` | 214, 215, 216 | The token reaches several Apple accounts and Reporter will not choose, or the account number given is wrong. Set `APPLE_PODCASTS_ACCOUNT_ID`. |
+| `NoDataError` | 209, 211, 213 | Valid request, no report for that period: past the retention window (209), unexpectedly unavailable, try later (211), or nothing published (213). |
+| `ReportDelayedError` | 117 | Apple is late producing the report. A subclass of `RateLimitError`. |
+| `RateLimitError` | HTTP 429/503 | Apple is throttling. Narrow the range. |
 | `BadRequestError` | 201–208 | Bad report type, date type, or combination. |
 | `ReporterError` | anything else | Base class, also used for network failures. |
 
-`NoDataError` is handled rather than raised when it happens mid-range: the date is recorded under `missingPeriods` and the rest of the range still returns. A range that comes back completely empty gets an explanation, not a page of zeros.
+`NoDataError` is handled rather than raised when it happens mid-range: the date is recorded under `missingPeriods` with the reason, and the rest of the range still returns. `ReportDelayedError` after at least one fetched report stops the range there, returns what was fetched, and lists the remaining dates as not requested. A range that comes back completely empty gets an explanation, not a page of zeros.
 
 A range that produces no Reporter dates at all is a separate answer. Weekly reports are keyed to the Sunday that ends the week, so a Monday-to-Friday Weekly range contains no report date and nothing is sent to Apple. The response says that, rather than blaming Apple's publishing lag for a request that was never made.
 
@@ -347,7 +364,7 @@ Tests stub `fetch` and run against hand-built fixtures in `src/__tests__/fixture
 Issues and pull requests welcome. Three things are especially useful, in order:
 
 - **Anything at all from a live account.** No response this server parses has been verified against real Apple data — the implementation reads Apple's documentation and the tests run on fixtures. If you point it at a real vendor number, say what happened, working or not. That is the gap nothing else here closes.
-- **Column names from a real account.** If a metric you care about shows up in `unmappedColumns`, post the column name. It cannot be derived from public documentation.
+- **Column names from a real account.** If a metric you care about shows up in `unmappedColumns`, or your report has a follower column, post the column name. Apple's published list has not been checked against a real report.
 - **A Reporter code this server maps badly.** Include the code and Apple's message.
 
 Keep the read-only contract, and keep new tools bounded — an explicit range and a row cap, no raw dumps.

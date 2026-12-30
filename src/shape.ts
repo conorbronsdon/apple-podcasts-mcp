@@ -28,12 +28,15 @@ export const FLOW_METRICS: readonly MetricKey[] = [
   "timeListened",
 ];
 
+/** Add without float noise: Apple reports listening time as decimal hours. */
+const add = (a: number, b: number): number => Math.round((a + b) * 1e6) / 1e6;
+
 /**
  * Sum a flow metric across every row of one report.
  *
- * Returns undefined — not 0 — when the column is absent, so a missing column
- * reads as "unknown" rather than "zero activity". The two are very different
- * answers to "how many plays did I get".
+ * Returns undefined — not 0 — when the column is absent or holds no number, so
+ * it reads as "unknown" rather than "zero activity". Apple blanks values under
+ * 5 and drops rows under 5 listeners, so no number does not mean zero.
  */
 export function sumMetric(
   report: FetchedReport,
@@ -41,15 +44,32 @@ export function sumMetric(
 ): number | undefined {
   const column = resolveColumn(report.columns, key);
   if (!column) return undefined;
-  let total = 0;
-  let sawValue = false;
+  let total: number | undefined;
   for (const row of report.rows) {
     const n = toNumber(row[column]);
     if (n === undefined) continue;
-    total += n;
-    sawValue = true;
+    total = add(total ?? 0, n);
   }
-  return sawValue ? total : 0;
+  return total;
+}
+
+/**
+ * Whether Apple's privacy threshold hid anything in these reports: a blank cell
+ * in a metric column, or a report with a header and no rows.
+ */
+export function hasWithheldValues(
+  reports: FetchedReport[],
+  keys: readonly MetricKey[],
+): boolean {
+  return reports.some((report) => {
+    const columns = keys
+      .map((key) => resolveColumn(report.columns, key))
+      .filter((c): c is string => c !== undefined);
+    return (
+      report.rows.length === 0 ||
+      report.rows.some((row) => columns.some((c) => row[c] === ""))
+    );
+  });
 }
 
 export interface PeriodPoint {
@@ -73,7 +93,7 @@ export function summarize(
       if (value === undefined) continue;
       metrics[key] = value;
       if (FLOW_METRICS.includes(key)) {
-        totals[key] = (totals[key] ?? 0) + value;
+        totals[key] = add(totals[key] ?? 0, value);
       }
     }
     series.push({ date: report.date, rows: report.rows.length, metrics });
@@ -85,6 +105,8 @@ export function summarize(
 export interface EpisodeRollup {
   episodeId?: string;
   episodeName?: string;
+  /** Set only when the reports cover more than one show. */
+  showName?: string;
   plays?: number;
   uniqueListeners?: number;
   engagedListeners?: number;
@@ -111,6 +133,7 @@ export function rollupEpisodes(
   for (const report of reports) {
     const idCol = resolveColumn(report.columns, "episodeId");
     const nameCol = resolveColumn(report.columns, "episodeName");
+    const showCol = resolveColumn(report.columns, "showName");
     const cols = {
       plays: resolveColumn(report.columns, "plays"),
       uniqueListeners: resolveColumn(report.columns, "uniqueListeners"),
@@ -131,23 +154,69 @@ export function rollupEpisodes(
       }
       // A later report may carry a name the first one lacked.
       if (!entry.episodeName && name) entry.episodeName = name;
+      if (showCol && row[showCol]) entry.showName = row[showCol];
 
       for (const metric of ["plays", "uniqueListeners", "engagedListeners", "timeListened"] as const) {
         const col = cols[metric];
         if (!col) continue;
         const n = toNumber(row[col]);
         if (n === undefined) continue;
-        entry[metric] = (entry[metric] ?? 0) + n;
+        entry[metric] = add(entry[metric] ?? 0, n);
       }
     }
   }
 
   const all = [...byKey.values()];
+  if (new Set(all.map((e) => e.showName)).size <= 1) {
+    for (const entry of all) delete entry.showName;
+  }
   all.sort((a, b) => (b[sortBy] ?? 0) - (a[sortBy] ?? 0));
   return {
     episodes: all.slice(0, Math.max(1, limit)),
     totalEpisodes: all.length,
   };
+}
+
+/**
+ * Per-show totals, for a vendor number that covers several shows. The show
+ * report has one row per show, so a single total would present them as one.
+ * Returns undefined when there is only one show, or no column to tell.
+ */
+export function splitByShow(
+  reports: FetchedReport[],
+  keys: readonly MetricKey[],
+):
+  | { showId?: string; showName?: string; totals: Partial<Record<MetricKey, number>> }[]
+  | undefined {
+  const byShow = new Map<string, { name?: string; id?: string; reports: FetchedReport[] }>();
+  for (const report of reports) {
+    const idCol = resolveColumn(report.columns, "showId");
+    const nameCol = resolveColumn(report.columns, "showName");
+    const rowsByShow = new Map<string, FetchedReport>();
+    for (const row of report.rows) {
+      const id = idCol ? row[idCol] : undefined;
+      const name = nameCol ? row[nameCol] : undefined;
+      const key = id || name;
+      if (!key) continue;
+      let part = rowsByShow.get(key);
+      if (!part) {
+        part = { ...report, rows: [] };
+        rowsByShow.set(key, part);
+        const show = byShow.get(key) ?? { id, name, reports: [] };
+        show.reports.push(part);
+        byShow.set(key, show);
+      }
+      part.rows.push(row);
+    }
+  }
+  if (byShow.size <= 1) return undefined;
+  return [...byShow.values()]
+    .map((s) => ({
+      showId: s.id,
+      showName: s.name,
+      totals: summarize(s.reports, keys).totals,
+    }))
+    .sort((a, b) => (b.totals.plays ?? 0) - (a.totals.plays ?? 0));
 }
 
 export interface TrendPoint {

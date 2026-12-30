@@ -238,13 +238,13 @@ describe("getReportRange", () => {
 
     expect(reports.map((r) => r.date)).toEqual(["20260726", "20260728"]);
     expect(missing).toEqual([
-      { date: "20260727", reason: "no report published for this period" },
+      { date: "20260727", code: 213, reason: "no report published for this period" },
     ]);
   });
 
   it("aborts the range on a rate limit rather than hammering the rest", async () => {
     const calls = stubFetch((n) =>
-      n === 1 ? errorResponse(ERROR_DELAYED) : gzipReport(SHOW_WORLDWIDE_TSV),
+      n === 1 ? textResponse("slow down", 429) : gzipReport(SHOW_WORLDWIDE_TSV),
     );
     await expect(
       new ReporterClient("tok", "87654321").getReportRange({
@@ -301,7 +301,7 @@ describe("non-XML error envelopes under HTTP 200", () => {
       dates: ["20260727", "20260728"],
     });
     expect(missing).toEqual([
-      { date: "20260727", reason: "no report published for this period" },
+      { date: "20260727", code: 213, reason: "no report published for this period" },
     ]);
     expect(reports.map((r) => r.date)).toEqual(["20260728"]);
   });

@@ -22,6 +22,10 @@ MCP server for Apple Podcasts Connect owner analytics over the Reporter protocol
 - Reporter has no range query: one date is one HTTP call. `max_periods` (an integer from 1 to 31, enforced by the zod schema and advertised in `tools/list`) exists to keep a tool call from making hundreds.
 - Never hardcode an Apple column name in a handler. Resolve through `COLUMN_ALIASES` and report `resolvedColumns` / `unmappedColumns`.
 - Followers is a level, not a flow. It must not be summed into `totals` — and "no metric columns found" must be decided from the resolved columns, not from empty totals, or a followers-only report reads as unreadable.
+- Apple publishes the listening report field list (linked from `src/tsv.ts`). Put a documented name first in its alias list. That list has no follower column.
+- A blank cell is a value under 5 that Apple withheld, not zero. Leave the metric out and set `withheldNote`; never fill in 0.
+- Unique listeners are unique only within one report row. A sum across periods, shows or storefronts must carry `listenersNote`.
+- One vendor number can cover several shows, so a show report can have several rows per period.
 - A Weekly range with no Sunday in it expands to zero dates. That is "no request was made", not "Apple had no data"; never explain it with the publishing lag.
 - Listener counts are unique devices, not people. An engaged listener is a device that played at least 20 minutes or 40% of an episode — not a completion.
 - `account` goes in the request payload only when `APPLE_PODCASTS_ACCOUNT_ID` is set. Reporter 404s on an empty account field.
