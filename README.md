@@ -212,6 +212,7 @@ Every message below is one this server produces. Reporter errors start with `App
 | `Apple Reporter error (117)`: `Apple's reports are delayed` | Apple is late producing the report. The message quotes Apple's retry time if it gave one. | Wait, or use an earlier end date. |
 | `Apple Reporter error (429)` or `(503)`: `Apple is throttling requests` | Too many calls, or Reporter is down. | Narrow the range or lower `max_periods`, and retry later. |
 | `Invalid arguments for tool …` | An argument is out of range, e.g. `max_periods` above 31. | Fix the argument; nothing was sent. |
+| `Invalid arguments for tool …`, with `Unknown argument "…"` | The tool has no argument with that name. The message lists the valid ones. | Fix the name; nothing was sent. |
 | `Could not parse start date` / `Could not parse end date` | The date is not `YYYY-MM-DD` (or `YYYY-MM` for Monthly), or is not a real calendar day. | Fix the date. |
 
 A response with a `note` that begins `No request was made to Apple` is not an error: the range contains no report date (for example, a Weekly range with no Sunday in it). A `note` that begins `Apple returned no report` means the requests were made and Apple had nothing for those dates. `missing` gives the reason for each one: not published, past the retention window (daily 365 days, weekly 52 weeks, monthly 12 months), or temporarily unavailable.

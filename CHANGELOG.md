@@ -11,6 +11,7 @@ User-visible changes per release. Releases before 0.3.1 are described in their r
 
 ### Changed
 - When a report is delayed (code 117) partway through a range, the periods already fetched are returned instead of being thrown away. The error now says the reports are delayed and quotes Apple's retry time, instead of blaming throttling.
+- Every tool refuses an argument it does not know, before any request to Apple, with an error that names it and lists the valid ones. Unknown arguments used to be ignored, so a mistyped filter returned an unfiltered answer. `tools/list` now advertises `additionalProperties: false`.
 - HTTP 429 and 503 are reported under their own status instead of as Reporter code 117.
 - `apple_podcasts_check_access` returns `configuredVendorHint` for a UUID-shaped vendor number even when the vendor list comes back empty. `configuredVendorIsAuthorized` stays absent in that case. (#35)
 
