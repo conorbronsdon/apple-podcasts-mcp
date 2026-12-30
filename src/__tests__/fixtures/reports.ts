@@ -6,9 +6,9 @@ import { gzipSync } from "node:zlib";
  * PROVENANCE, read this before trusting the column names: these bodies were
  * built to match the *shape* Reporter returns (gzipped, tab-separated, one
  * header line, Apple's XML error envelope), taken from the wire behaviour of
- * the reference Python implementation and Apple's Reporter User Guide. Apple
- * does not publish the column names for the podcast listening reports, and
- * these were not captured from a live account. Neither was the reference
+ * the reference Python implementation and Apple's Reporter User Guide. The
+ * DOCUMENTED_* fixtures use the column names Apple publishes for the listening
+ * reports; the older ones use guessed names. None was captured from a live account. Neither was the reference
  * implementation this server was ported from: no response here, and no request
  * this server makes, has been checked against Apple. The production code never
  * hardcodes a column name for that reason: every metric resolves through the
@@ -74,6 +74,40 @@ export const RENAMED_COLUMNS_TSV = tsv([
 export const FOLLOWERS_ONLY_TSV = tsv([
   ["Date", "Show Apple ID", "Followers"],
   ["2026-07-28", "1234567890", "9,430"],
+]);
+
+/**
+ * Column names from Apple's published field list, values invented:
+ * https://podcasters.apple.com/support/5387-subscription-reports-fields-definitions
+ * Blank cells are values under 5, which Apple withholds:
+ * https://podcasters.apple.com/support/5538-protecting-privacy-listening-reports
+ * Column order is not documented. The list has no date and no follower column.
+ */
+const DOCUMENTED_METRICS = ["Total Listening Hours", "Total Listeners", "Subscribed Listeners", "Total Engaged Listeners", "Total Plays"];
+
+export const DOCUMENTED_SHOW_TSV = tsv([
+  ["Channel Identifier", "Channel Name", "Show Identifier", "Show Name", ...DOCUMENTED_METRICS],
+  ["", "", "1001", "Show A", "10.1", "100", "", "20", "110"],
+]);
+
+/** One vendor number, two shows. */
+export const DOCUMENTED_TWO_SHOWS_TSV = tsv([
+  ["Show Identifier", "Show Name", ...DOCUMENTED_METRICS],
+  ["1001", "Show A", "10.1", "100", "", "20", "110"],
+  ["1002", "Show B", "50.2", "300", "", "45", "360"],
+]);
+
+/** A quiet day: enough listeners to keep the row, everything else withheld. */
+export const DOCUMENTED_WITHHELD_TSV = tsv([
+  ["Show Identifier", "Show Name", ...DOCUMENTED_METRICS],
+  ["1001", "Show A", "0.4", "6", "", "", ""],
+]);
+
+/** Two shows that each have an episode called "Trailer". */
+export const DOCUMENTED_EPISODES_TSV = tsv([
+  ["Show Identifier", "Show Name", "Episode Identifier", "Episode Name", ...DOCUMENTED_METRICS],
+  ["1001", "Show A", "2001", "Trailer", "10.1", "100", "", "20", "110"],
+  ["1002", "Show B", "2002", "Trailer", "50.2", "50", "", "45", "60"],
 ]);
 
 /** Reporter's XML error envelope, returned for a failed command. */

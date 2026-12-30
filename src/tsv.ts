@@ -39,23 +39,27 @@ export function normalizeHeader(header: string): string {
 /**
  * Column aliases for the fields this server surfaces.
  *
- * Apple does not publish the column names for the podcast listening reports,
- * and has renamed columns between report versions before. Rather than hardcode
- * one spelling and silently return zeros when Apple changes it, every metric
+ * The first alias in each metric list is the name Apple documents for the
+ * listening reports ("Total Plays", "Total Engaged Listeners", "Total Listening
+ * Hours", "Episode Identifier"):
+ * https://podcasters.apple.com/support/5387-subscription-reports-fields-definitions
+ * That table lists no follower column. The other spellings are guesses kept in
+ * case a real report differs, since no live report has been seen. Rather than
+ * hardcode one spelling and silently return zeros if Apple changes it, every metric
  * resolves through an alias list, and every tool response reports which column
  * it actually matched (`resolvedColumns`) plus the columns it did not
  * recognize (`unmappedColumns`). If Apple ships a new name, the response shows
  * the mismatch instead of hiding it.
  */
 export const COLUMN_ALIASES = {
-  plays: ["plays", "totalplays", "playcount", "playscount"],
+  plays: ["totalplays", "plays", "playcount", "playscount"],
   uniqueListeners: [
+    "totallisteners",
     "uniquelisteners",
     "listeners",
-    "totallisteners",
     "uniquelistenercount",
   ],
-  engagedListeners: ["engagedlisteners", "engagedlistenercount"],
+  engagedListeners: ["totalengagedlisteners", "engagedlisteners", "engagedlistenercount"],
   followers: [
     "followers",
     "totalfollowers",
@@ -64,15 +68,16 @@ export const COLUMN_ALIASES = {
     "subscribers",
   ],
   timeListened: [
+    "totallisteninghours",
     "timelistened",
     "totaltimelistened",
     "listeningtime",
     "timelistenedseconds",
   ],
-  episodeId: ["episodeappleid", "episodeid", "appleid"],
+  episodeId: ["episodeidentifier", "episodeappleid", "episodeid", "appleid"],
   episodeName: ["episodename", "episodetitle", "title", "name"],
   episodeGuid: ["episodeguid", "guid"],
-  showId: ["showappleid", "showid"],
+  showId: ["showidentifier", "showappleid", "showid"],
   showName: ["showname", "showtitle"],
   date: ["date", "reportdate", "day", "startdate", "periodstart"],
   storefront: ["storefront", "storefrontname", "country", "countrycode"],
@@ -118,10 +123,10 @@ export function unmappedColumns(columns: string[]): string[] {
 }
 
 /**
- * Read a numeric cell. Apple writes thousands separators in some reports and
- * an empty cell for zero in others; both must read as a number, and anything
- * genuinely non-numeric must read as undefined rather than NaN or 0 (a
- * silent 0 would be indistinguishable from real zero activity).
+ * Read a numeric cell, tolerating thousands separators. An empty cell is not
+ * zero: Apple blanks a metric whose value is under 5 to protect listener
+ * privacy (https://podcasters.apple.com/support/5538-protecting-privacy-listening-reports).
+ * It reads as undefined, as does anything non-numeric.
  */
 export function toNumber(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;

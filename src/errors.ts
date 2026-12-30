@@ -60,6 +60,22 @@ export class VendorError extends ReporterError {
 }
 
 /**
+ * Why Apple has no report for a date. The three codes need different advice:
+ * 209 will never succeed, 211 may succeed later, 213 usually means no activity
+ * or a report that is not out yet.
+ */
+const NO_DATA_REASONS: Record<number, string> = {
+  209: "no longer available: Apple keeps daily reports for 365 days, weekly for 52 weeks and monthly for 12 months",
+  211: "unexpectedly not available on Apple's side: try again later",
+  213: "no report published for this period",
+};
+
+const NO_DATA_ADVICE: Record<number, string> = {
+  209: "This report is past Apple's retention window: daily reports are kept for 365 days, weekly for 52 weeks and monthly for 12 months. Use a more recent date, or a longer period for older data.",
+  211: "Apple says the report is unexpectedly not available. Try again later.",
+};
+
+/**
  * Codes 209, 211, 213 — the request was valid but Apple has nothing for that
  * date. Routine, not a fault: reports lag ~1-2 days and gaps are normal.
  */
@@ -67,15 +83,23 @@ export class NoDataError extends ReporterError {
   constructor(command: string, date: string, code = 213) {
     super(
       code,
-      `No report available for ${date}. Apple publishes listening reports on a lag of roughly one to two days, and emits nothing at all for a period with no activity. Try an earlier date, or a Weekly/Monthly period.`,
+      `No report available for ${date}. ${
+        NO_DATA_ADVICE[code] ??
+        "Apple publishes listening reports on a lag of roughly one to two days, and emits nothing at all for a period with no activity. Try an earlier date, or a Weekly/Monthly period."
+      }`,
       command,
     );
     this.name = "NoDataError";
   }
+
+  /** Short form, for a list of missing dates. */
+  get reason(): string {
+    return NO_DATA_REASONS[this.code] ?? NO_DATA_REASONS[213];
+  }
 }
 
 /**
- * Codes 214, 215 — the token can read several Apple accounts and Reporter will
+ * Codes 214, 215, 216 — the token can read several Apple accounts and Reporter will
  * not guess which one, or the account number supplied is not one of them.
  * Without the fix named here every call fails, so the message has to carry it.
  */
@@ -84,23 +108,39 @@ export class AccountError extends ReporterError {
     super(
       code,
       code === 214
-        ? "This access token has access to more than one Apple account, so Reporter will not pick one. Set APPLE_PODCASTS_ACCOUNT_ID to the account number you want to read and restart the MCP client. Reporter's viewToken command lists the accounts a token can reach."
-        : `Account number ${accountId ? `"${accountId}"` : "specified"} is not one this access token can read. Check APPLE_PODCASTS_ACCOUNT_ID, or unset it if the token only has one account.`,
+        ? "This access token has access to more than one Apple account, so Reporter will not pick one. Set APPLE_PODCASTS_ACCOUNT_ID to the account number you want to read and restart the MCP client. Reporter's Sales.getAccounts command lists the account numbers a token can reach."
+        : `Account number ${accountId ? `"${accountId}"` : "specified"} is not one this access token can read. Check APPLE_PODCASTS_ACCOUNT_ID, or unset it if the token only has one account. Reporter's Sales.getAccounts command lists the valid numbers.`,
       command,
     );
     this.name = "AccountError";
   }
 }
 
-/** Code 117, or HTTP 429/503 — Apple is throttling or reports are delayed. */
+/** HTTP 429/503 — Apple is throttling or unavailable. */
 export class RateLimitError extends ReporterError {
-  constructor(command: string, code = 117) {
-    super(
-      code,
-      "Apple is throttling requests or the reports are delayed. Each date in a range is a separate Reporter call, so wide ranges hit this first. Narrow the date range or wait and retry.",
-      command,
-    );
+  constructor(
+    command: string,
+    code = 429,
+    message = "Apple is throttling requests or temporarily unavailable. Each date in a range is a separate Reporter call, so wide ranges hit this first. Narrow the date range or wait and retry.",
+  ) {
+    super(code, message, command);
     this.name = "RateLimitError";
+  }
+}
+
+/**
+ * Code 117 — the report exists but Apple is late producing it. Apple's message
+ * usually says when to retry, so it is quoted. Extends RateLimitError because
+ * the response is the same: stop calling and wait.
+ */
+export class ReportDelayedError extends RateLimitError {
+  constructor(command: string, detail: string, date?: string) {
+    super(
+      command,
+      117,
+      `Apple's reports are delayed${date ? ` (asked for ${date})` : ""}. Apple said: "${detail}" Wait and retry, or use an earlier end date.`,
+    );
+    this.name = "ReportDelayedError";
   }
 }
 
@@ -136,8 +176,6 @@ const CODE_MESSAGES: Record<number, string> = {
   207: "Invalid date.",
   208: "Invalid combination of date type and date.",
   212: "An unexpected error occurred on Apple's side.",
-  214: "This token has access to more than one account; specify an account number.",
-  215: "Invalid account number specified.",
 };
 
 /**
@@ -168,10 +206,10 @@ export function mapReporterError(args: {
   if (code === 209 || code === 211 || code === 213) {
     return new NoDataError(command, date ?? "the requested date", code);
   }
-  if (code === 214 || code === 215) {
+  if (code === 214 || code === 215 || code === 216) {
     return new AccountError(command, code, accountId);
   }
-  if (code === 117) return new RateLimitError(command, code);
+  if (code === 117) return new ReportDelayedError(command, message, date);
   if (code !== undefined && code >= 201 && code <= 208) {
     return new BadRequestError(command, code, CODE_MESSAGES[code] ?? message);
   }
@@ -184,7 +222,7 @@ export function mapReporterError(args: {
     return new TokenInvalidError(command);
   }
   if (httpStatus === 429 || httpStatus === 503) {
-    return new RateLimitError(command);
+    return new RateLimitError(command, httpStatus);
   }
   return new ReporterError(httpStatus ?? 0, message, command);
 }
@@ -272,9 +310,15 @@ export function parseReporterError(body: string): {
   const xmlCode = /<Code>\s*(\d+)\s*<\/Code>/i.exec(trimmed);
   const xmlMessage = /<Message>([\s\S]*?)<\/Message>/i.exec(trimmed);
   if (xmlCode) {
+    const message = (xmlMessage?.[1] ?? "").trim() || "Reporter returned an error.";
+    // Sent with code 117 when Apple knows when the report will be ready.
+    // Apple documents the value (milliseconds) but not the element's case.
+    const retry = /<retry>\s*(\d+)\s*<\/retry>/i.exec(trimmed);
     return {
       code: Number(xmlCode[1]),
-      message: (xmlMessage?.[1] ?? "").trim() || "Reporter returned an error.",
+      message: retry
+        ? `${message} (retry in about ${Math.ceil(Number(retry[1]) / 60000)} minutes)`
+        : message,
     };
   }
 

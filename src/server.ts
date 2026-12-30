@@ -3,7 +3,15 @@ import { z } from "zod";
 import { ReporterClient } from "./client.js";
 import { resolveRange } from "./dates.js";
 import { ReporterError } from "./errors.js";
-import { rollupEpisodes, stripNulls, summarize, trend } from "./shape.js";
+import {
+  hasWithheldValues,
+  rollupEpisodes,
+  splitByShow,
+  stripNulls,
+  summarize,
+  trend,
+} from "./shape.js";
+import { strictInput } from "./strict-input.js";
 import { resolveColumns, unmappedColumns, type MetricKey } from "./tsv.js";
 import { PERIODS, REPORT_TYPES, type Period } from "./types.js";
 
@@ -188,6 +196,32 @@ const EPISODE_METRICS: readonly MetricKey[] = [
 const SCHEMA_NOTE =
   "None of the known metric columns were found in this report. Apple may have renamed them; see unmappedColumns below for what the report actually contains.";
 
+/**
+ * Says when metrics are missing because no column matched. A partial miss needs
+ * saying too: the other metrics still look healthy, so an absent one would
+ * otherwise read as Apple having no data. Followers is excluded, because
+ * Apple's field list for these reports does not include it.
+ */
+function schemaNote(
+  resolved: Partial<Record<MetricKey, string>>,
+): string | undefined {
+  const missing = EPISODE_METRICS.filter((k) => !resolved[k]);
+  if (missing.length === 0) return undefined;
+  if (missing.length === EPISODE_METRICS.length && !resolved.followers) {
+    return SCHEMA_NOTE;
+  }
+  return `No column in this report matched ${missing.join(", ")}, so ${missing.length > 1 ? "those metrics are" : "that metric is"} unknown, not zero. Check unmappedColumns for a renamed column.`;
+}
+
+const WITHHELD_NOTE =
+  "Apple withholds small numbers for privacy: values under 5 are blank and rows with under 5 listeners are dropped. A metric that is absent here is unknown, not zero, and sums are lower bounds.";
+
+const LISTENER_SUM_NOTE =
+  "Listener counts are unique only within one report row. Summed across periods, shows or storefronts, a device is counted once for each, so the sum is not a unique audience. For unique listeners over a week or month, request a single Weekly or Monthly period.";
+
+const NO_REPORT_NOTE =
+  "Apple returned no report for any period in this range. The reason for each date is under missing. Reports lag by one to two days and are not published for periods with no activity.";
+
 const SUMMARY_METRICS: readonly MetricKey[] = [
   "plays",
   "uniqueListeners",
@@ -215,11 +249,14 @@ export function createServer(
 
   // --- Credential and access check ---
 
-  server.tool(
+  server.registerTool(
     "apple_podcasts_check_access",
-    "Verify the configured Apple Podcasts Connect credentials and list the vendor numbers this access token can read. Run this first, and run it whenever another tool reports an auth failure: Reporter access tokens expire 180 days after they are generated, and the failure looks like a permissions problem rather than an expiry. Returns no listening data.",
-    {},
-    READ_ONLY_ANNOTATIONS,
+    {
+      description:
+        "Verify the configured Apple Podcasts Connect credentials and list the vendor numbers this access token can read. Run this first, and run it whenever another tool reports an auth failure: Reporter access tokens expire 180 days after they are generated, and the failure looks like a permissions problem rather than an expiry. Returns no listening data.",
+      inputSchema: strictInput({}),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
     async () =>
       guard(client, async () => {
         const vendors = await client.getVendors();
@@ -268,23 +305,26 @@ export function createServer(
 
   // --- Show-level summary ---
 
-  server.tool(
+  server.registerTool(
     "apple_podcasts_summary",
-    "Show-level listening summary from Apple Podcasts Connect over a date range: plays, unique listeners, engaged listeners, and followers, per period and totalled. Apple aggregates listening from unique devices, so listener counts are devices, not people, and an engaged listener is a device that played at least 20 minutes or 40% of an episode. This is the owner-side data Apple's hosting APIs do not expose. Use it for 'how is the show doing on Apple' questions. Keep the range short; each period is a separate call to Apple.",
     {
-      period: periodArg,
-      start: startArg,
-      end: endArg,
-      max_periods: maxPeriodsArg(7),
-      worldwide: z
-        .boolean()
-        .optional()
-        .default(true)
-        .describe(
-          "Use the worldwide report (one row per period) instead of the per-storefront report (one row per storefront). Worldwide is smaller and is what you want unless you need geography.",
-        ),
+      description:
+        "Show-level listening summary from Apple Podcasts Connect over a date range: plays, unique listeners, engaged listeners, and time listened, per period and totalled, with a per-show split when the vendor number covers several shows. Listener totals across periods count a returning device once per period; for a unique audience over a week or month, request one Weekly or Monthly period. Apple aggregates listening from unique devices, so listener counts are devices, not people, and an engaged listener is a device that played at least 20 minutes or 40% of an episode. This is the owner-side data Apple's hosting APIs do not expose. Use it for 'how is the show doing on Apple' questions. Keep the range short; each period is a separate call to Apple.",
+      inputSchema: strictInput({
+        period: periodArg,
+        start: startArg,
+        end: endArg,
+        max_periods: maxPeriodsArg(7),
+        worldwide: z
+          .boolean()
+          .optional()
+          .default(true)
+          .describe(
+            "Use the worldwide report (one row per show) instead of the per-storefront report (one row per show per storefront). Worldwide is smaller and is what you want unless you need geography.",
+          ),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
     },
-    READ_ONLY_ANNOTATIONS,
     async ({ period, start, end, max_periods, worldwide }) =>
       guard(client, async () => {
         const range = resolveRange({
@@ -319,7 +359,7 @@ export function createServer(
             period,
             requestedRange: { start: range.start, end: range.end },
             periodsRequested: range.dates.length,
-            note: "Apple returned no report for any period in this range. Reports lag by one to two days and are not published for periods with no activity. Try an earlier range or a Weekly period.",
+            note: NO_REPORT_NOTE,
             missing,
           });
         }
@@ -327,12 +367,10 @@ export function createServer(
         const columns = reports[0].columns;
         const resolvedColumns = resolveColumns(columns, SUMMARY_METRICS);
         const { series, totals } = summarize(reports, SUMMARY_METRICS);
-        // Two different questions. `noMetrics` is "is this report readable at
-        // all", which must be answered from the resolved columns — a report
-        // carrying only followers resolves a column, produces a series, and
-        // still has empty totals, because followers is a level and never sums.
-        const noMetrics = Object.keys(resolvedColumns).length === 0;
+        // Empty totals do not mean an unreadable report: followers is a level
+        // and never sums. `schemaNote` answers that from the resolved columns.
         const noTotals = Object.keys(totals).length === 0;
+        const shows = splitByShow(reports, SUMMARY_METRICS);
 
         return json({
           reportType,
@@ -341,12 +379,24 @@ export function createServer(
           rangeTruncated: range.truncated || undefined,
           periodsReturned: reports.length,
           missingPeriods: missing.length ? missing : undefined,
-          schemaNote: noMetrics ? SCHEMA_NOTE : undefined,
+          schemaNote: schemaNote(resolvedColumns),
           totals: noTotals ? undefined : totals,
           totalsNote: noTotals
             ? undefined
             :
             "Totals sum the flow metrics (plays, listeners, time listened) across periods. Followers is a level, not a flow, so it is reported per period in the series and is deliberately absent from totals.",
+          listenersNote:
+            totals.uniqueListeners !== undefined &&
+            (reports.length > 1 || !worldwide || shows)
+              ? LISTENER_SUM_NOTE
+              : undefined,
+          withheldNote: hasWithheldValues(reports, SUMMARY_METRICS)
+            ? WITHHELD_NOTE
+            : undefined,
+          showsNote: shows
+            ? `This vendor number covers ${shows.length} shows. totals and series combine all of them; shows has each one's own totals${shows.length > EPISODE_ROW_CAP ? `, for the top ${EPISODE_ROW_CAP} by plays` : ""}.`
+            : undefined,
+          shows: shows?.slice(0, EPISODE_ROW_CAP),
           series,
           resolvedColumns,
           unmappedColumns: unmappedColumns(columns),
@@ -356,36 +406,39 @@ export function createServer(
 
   // --- Per-episode consumption ---
 
-  server.tool(
+  server.registerTool(
     "apple_podcasts_episodes",
-    "Per-episode listening from Apple Podcasts Connect over a date range: plays, unique listeners, and engaged listeners for each episode, rolled up across the range and ranked. Answers 'which episodes held attention on Apple'. Apple aggregates from unique devices, so these are device counts, not headcounts, and an engaged listener is a device that played at least 20 minutes or 40% of an episode — a depth threshold, not a completion. Takes an explicit date range and a row cap; both are required to keep the response bounded.",
     {
-      period: periodArg,
-      start: startArg,
-      end: endArg,
-      max_periods: maxPeriodsArg(7),
-      limit: z
-        .number()
-        .int()
-        .min(1)
-        .max(EPISODE_ROW_CAP)
-        .optional()
-        .default(10)
-        .describe(`Max episodes to return, ranked by sort_by. An integer from 1 to ${EPISODE_ROW_CAP}. Default 10.`),
-      sort_by: z
-        .enum(["plays", "uniqueListeners", "engagedListeners"])
-        .optional()
-        .default("plays")
-        .describe("Which metric ranks the episodes. Default plays."),
-      worldwide: z
-        .boolean()
-        .optional()
-        .default(true)
-        .describe(
-          "Use the worldwide episode report instead of the per-storefront one. Per-storefront repeats every episode once per country, which is far more rows for the same totals.",
-        ),
+      description:
+        "Per-episode listening from Apple Podcasts Connect over a date range: plays, unique listeners, engaged listeners, and time listened for each episode, rolled up across the range and ranked. Answers 'which episodes held attention on Apple'. Apple aggregates from unique devices, so these are device counts, not headcounts, and an engaged listener is a device that played at least 20 minutes or 40% of an episode — a depth threshold, not a completion. Takes an explicit date range and a row cap; both are required to keep the response bounded.",
+      inputSchema: strictInput({
+        period: periodArg,
+        start: startArg,
+        end: endArg,
+        max_periods: maxPeriodsArg(7),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(EPISODE_ROW_CAP)
+          .optional()
+          .default(10)
+          .describe(`Max episodes to return, ranked by sort_by. An integer from 1 to ${EPISODE_ROW_CAP}. Default 10.`),
+        sort_by: z
+          .enum(["plays", "uniqueListeners", "engagedListeners"])
+          .optional()
+          .default("plays")
+          .describe("Which metric ranks the episodes. Default plays."),
+        worldwide: z
+          .boolean()
+          .optional()
+          .default(true)
+          .describe(
+            "Use the worldwide episode report instead of the per-storefront one. Per-storefront repeats every episode once per country, which is far more rows for the same totals.",
+          ),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
     },
-    READ_ONLY_ANNOTATIONS,
     async ({ period, start, end, max_periods, limit, sort_by, worldwide }) =>
       guard(client, async () => {
         const rowCap = limit;
@@ -420,7 +473,7 @@ export function createServer(
             reportType,
             period,
             requestedRange: { start: range.start, end: range.end },
-            note: "Apple returned no episode report for any period in this range. Reports lag by one to two days. Try an earlier range.",
+            note: NO_REPORT_NOTE,
             missing,
           });
         }
@@ -431,9 +484,6 @@ export function createServer(
           "episodeName",
           ...EPISODE_METRICS,
         ]);
-        // Same drift signal the summary tool emits. Without it a renamed
-        // metric column returns episodes with no numbers and no explanation.
-        const noMetrics = EPISODE_METRICS.every((k) => !resolvedColumns[k]);
         const { episodes, totalEpisodes } = rollupEpisodes(
           reports,
           sort_by,
@@ -448,7 +498,18 @@ export function createServer(
           periodsReturned: reports.length,
           missingPeriods: missing.length ? missing : undefined,
           sortedBy: sort_by,
-          schemaNote: noMetrics ? SCHEMA_NOTE : undefined,
+          schemaNote: schemaNote(resolvedColumns),
+          sortNote: resolvedColumns[sort_by]
+            ? undefined
+            : `No column matched ${sort_by}, so these episodes are not ranked.`,
+          listenersNote:
+            resolvedColumns.uniqueListeners &&
+            (reports.length > 1 || !worldwide)
+              ? LISTENER_SUM_NOTE
+              : undefined,
+          withheldNote: hasWithheldValues(reports, EPISODE_METRICS)
+            ? WITHHELD_NOTE
+            : undefined,
           totalEpisodes,
           returned: episodes.length,
           episodes,
@@ -460,16 +521,19 @@ export function createServer(
 
   // --- Follower trend ---
 
-  server.tool(
+  server.registerTool(
     "apple_podcasts_followers",
-    "Follower trend for the show on Apple Podcasts over a date range: one value per period plus the change across the window. Use it for 'is my Apple following growing'. Read the resolvedColumn field in the response before interpreting the numbers: Apple's follower column has been both a running total and a per-period count, and which one you get changes what 'change' means.",
     {
-      period: periodArg,
-      start: startArg,
-      end: endArg,
-      max_periods: maxPeriodsArg(14),
+      description:
+        "Follower trend for the show on Apple Podcasts over a date range: one value per period plus the change across the window. Use it for 'is my Apple following growing'. Apple's published field list for this report has no follower column, so this may answer that followers are unavailable; the numbers are then only in Podcasts Connect Analytics. Read the resolvedColumn field in the response before interpreting the numbers: a follower column can be a running total or a per-period count, and which one you get changes what 'change' means.",
+      inputSchema: strictInput({
+        period: periodArg,
+        start: startArg,
+        end: endArg,
+        max_periods: maxPeriodsArg(14),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
     },
-    READ_ONLY_ANNOTATIONS,
     async ({ period, start, end, max_periods }) =>
       guard(client, async () => {
         const range = resolveRange({
@@ -498,7 +562,7 @@ export function createServer(
           return json({
             period,
             requestedRange: { start: range.start, end: range.end },
-            note: "Apple returned no show report for any period in this range.",
+            note: NO_REPORT_NOTE,
             missing,
           });
         }
@@ -512,7 +576,7 @@ export function createServer(
             period,
             requestedRange: { start: range.start, end: range.end },
             periodsReturned: reports.length,
-            note: "No follower column in this report. Apple's show listening report did not include a column matching any known follower field name, so follower numbers are unavailable for this account or report version.",
+            note: "No follower column in this report. Apple's show listening report did not include a column matching any known follower field name, so follower numbers are unavailable here. That matches Apple's published field list for listening reports, which has no follower column. Read followers in the Analytics section of Podcasts Connect.",
             availableColumns: columns,
           });
         }

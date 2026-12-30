@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { strictInput } from "./strict-input.js";
 
 /** Opt-in, stdio only: APPLE_PODCASTS_AGENT_FEEDBACK=1. Nothing here touches the network. */
 export const feedbackDir = () => join(homedir(), ".apple-podcasts-mcp", "feedback");
@@ -84,8 +85,8 @@ function withIntent(schema: unknown): unknown {
 }
 
 /**
- * Wrap tool registration before any tool is registered. Both `server.tool(...)`, which this repo
- * uses, and `server.registerTool(...)` are wrapped. Every object-shaped input schema gains an
+ * Wrap tool registration before any tool is registered. Both `server.registerTool(...)`, which
+ * this repo uses, and `server.tool(...)` are wrapped. Every object-shaped input schema gains an
  * optional `intent`, and `intent` is stripped from every tool's arguments before the handler runs,
  * so it never reaches a Reporter request. Each call appends tool, intent, outcome and duration to
  * calls.jsonl: never arguments or results. Then registers send_feedback.
@@ -140,10 +141,14 @@ export function enableAgentFeedback(server: McpServer, log: FeedbackLog): void {
 
   register("send_feedback", {
     description: "Report a problem with this Apple Podcasts MCP server: a tool error, a missing capability, or confusing output or documentation. Call once per distinct problem, only when one occurred; if this call fails, do not retry. Saved to a local file on this computer for the server's operator; nothing is sent to Apple or anywhere else. Use placeholders instead of user content.",
-    inputSchema: feedbackInput,
+    // Agents used to `intent` on every other tool send it here too. Refusing it would lose the report.
+    inputSchema: strictInput({
+      ...feedbackInput,
+      intent: z.unknown().optional().describe("Not needed here. Accepted and ignored."),
+    }),
     outputSchema: { recorded: z.boolean() },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, async (input: { message: string; tool_name?: string; category: string; severity: string }) => {
+  }, async ({ intent: _ignored, ...input }: { message: string; tool_name?: string; category: string; severity: string; intent?: unknown }) => {
     let recorded = false;
     try { recorded = log.append(FEEDBACK_FILE, input); } catch { recorded = false; }
     const data = { recorded };

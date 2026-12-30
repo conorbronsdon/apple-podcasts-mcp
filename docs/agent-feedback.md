@@ -21,6 +21,8 @@ When enabled:
   vendor numbers, and says not to retry a failed report. The tool returns
   `recorded: true`, or an error with `recorded: false`. It writes only to
   `feedback.jsonl` and gets no line in the call log.
+  It also accepts `intent`, of any type, and ignores it, so an agent that
+  sends one out of habit does not lose its report.
 - **Every tool except `send_feedback` gains an optional `intent`.** It's a phrase of at most 200
   characters naming the goal of the call. An empty value is ignored and a
   longer one is truncated, so it can never fail the call. The server removes it

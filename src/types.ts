@@ -34,6 +34,8 @@ export interface FetchedReport {
 /** A date that returned no report, with the reason Apple gave. */
 export interface MissingReport {
   date: string;
+  /** Apple's Reporter code, when Apple gave one. */
+  code?: number;
   reason: string;
 }
 

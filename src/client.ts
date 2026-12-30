@@ -5,6 +5,7 @@ import {
   NoDataError,
   parseReporterError,
   redactSecrets,
+  ReportDelayedError,
   ReporterError,
 } from "./errors.js";
 import { parseTsv } from "./tsv.js";
@@ -168,7 +169,10 @@ export class ReporterClient {
     }
 
     // Successful reports are gzipped; errors are not, even under HTTP 200.
-    if (contentType.includes("a-gzip") || contentType.includes("gzip")) {
+    // The gzip magic bytes decide, not the header alone: a proxy can relabel the
+    // body, and fetch already unzips one that also carries Content-Encoding.
+    const isGzip = buffer[0] === 0x1f && buffer[1] === 0x8b;
+    if (isGzip || (contentType.includes("a-gzip") && !buffer.includes(0x09))) {
       try {
         return gunzipSync(buffer).toString("utf-8");
       } catch (err) {
@@ -216,6 +220,15 @@ export class ReporterClient {
     const command = `Sales.getReport, ${this.vendorId},${args.reportType},Summary,${args.period},${args.date}`;
     const text = await this.post(command, { date: args.date });
     const { columns, rows } = parseTsv(text);
+    // Every report has several tab-separated columns. Anything else is not a
+    // report, and parsing it as one would blame Apple for renaming columns.
+    if (columns.length === 1) {
+      throw new ReporterError(
+        0,
+        `Reporter answered with a body that is not a tab-separated report and carries no Reporter error code. Possible causes: an HTML maintenance page, a proxy, firewall or captive-portal page, or a Reporter reply this server does not recognise. Retry later, or from a network that reaches reportingitc-reporter.apple.com directly. Body began: ${redactSecrets(text.trim()).slice(0, 200)}`,
+        "Sales.getReport",
+      );
+    }
     return { date: args.date, columns, rows };
   }
 
@@ -226,7 +239,9 @@ export class ReporterClient {
    * Every date is a separate Reporter round trip — that is the protocol, not a
    * design choice — so callers must cap the list before getting here. Requests
    * run serially to stay under Apple's throttle. A rate-limit error aborts the
-   * whole range rather than hammering through the remaining dates.
+   * whole range rather than hammering through the remaining dates. A delayed
+   * report (code 117) also stops the range, but keeps what was already fetched:
+   * dates run oldest first, so the delayed one is normally the newest.
    */
   async getReportRange(args: {
     reportType: string;
@@ -236,19 +251,32 @@ export class ReporterClient {
     const reports: FetchedReport[] = [];
     const missing: MissingReport[] = [];
 
-    for (const date of args.dates) {
+    for (const [i, date] of args.dates.entries()) {
       try {
-        reports.push(
-          await this.getReport({
-            reportType: args.reportType,
-            period: args.period,
-            date,
-          }),
-        );
+        const report = await this.getReport({
+          reportType: args.reportType,
+          period: args.period,
+          date,
+        });
+        if (report.columns.length === 0) {
+          missing.push({ date, reason: "Apple returned an empty report body" });
+          continue;
+        }
+        reports.push(report);
       } catch (err) {
         if (err instanceof NoDataError) {
-          missing.push({ date, reason: "no report published for this period" });
+          missing.push({ date, code: err.code, reason: err.reason });
           continue;
+        }
+        if (err instanceof ReportDelayedError && reports.length > 0) {
+          missing.push({ date, code: err.code, reason: err.message });
+          for (const later of args.dates.slice(i + 1)) {
+            missing.push({
+              date: later,
+              reason: `not requested, because Apple's ${date} report is delayed`,
+            });
+          }
+          break;
         }
         throw err;
       }
