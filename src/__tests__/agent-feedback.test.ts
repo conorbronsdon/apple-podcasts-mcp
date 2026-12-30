@@ -76,7 +76,8 @@ describe("agent feedback when enabled", () => {
         expect(tools.map((t) => t.name).sort()).toEqual([...DEFAULT_TOOLS, "send_feedback"].sort());
         const feedback = tools.find((t) => t.name === "send_feedback")!;
         expect(feedback.annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
-        expect(feedback.inputSchema.properties).not.toHaveProperty("intent");
+        // Declared so a client that validates locally does not drop a report over it, but ignored.
+        expect((feedback.inputSchema.properties as any).intent.description).toMatch(/ignored/);
         for (const tool of tools.filter((t) => t.name !== "send_feedback")) {
           expect(tool.inputSchema.properties, tool.name).toHaveProperty("intent");
           expect((tool.inputSchema.properties as any).intent.type, tool.name).toBe("string");

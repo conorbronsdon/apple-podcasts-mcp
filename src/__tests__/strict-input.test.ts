@@ -32,7 +32,7 @@ const TOOLS: Record<string, { args: Record<string, unknown>; valid: string[] }> 
 };
 const FEEDBACK_TOOL = {
   args: { message: "Expected <episode> plays." },
-  valid: ["message", "tool_name", "category", "severity"],
+  valid: ["message", "tool_name", "category", "severity", "intent"],
 };
 
 async function connect(feedback: boolean) {
@@ -105,6 +105,21 @@ describe.each([false, true])("unknown arguments, agent feedback %s", (feedback) 
 });
 
 describe("intent", () => {
+  it("does not cost send_feedback its report, whatever its value, and is not recorded", async () => {
+    const { call, dir } = await connect(true);
+    const values = ["weekly review", "", "x".repeat(5000), 42, null, { a: 1 }, ["b"]];
+    for (const intent of values) {
+      const { isError, text } = await call("send_feedback", { ...FEEDBACK_TOOL.args, intent });
+      expect(isError, text).toBe(false);
+    }
+    const reports = readFileSync(join(dir, FEEDBACK_FILE), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(reports).toHaveLength(values.length);
+    for (const report of reports) {
+      expect(report.message).toBe(FEEDBACK_TOOL.args.message);
+      expect(report).not.toHaveProperty("intent");
+    }
+  });
+
   it.each(Object.keys(TOOLS))("never fails %s when feedback is on, whatever its value", async (name) => {
     const { call, dir } = await connect(true);
     const values = ["weekly review", "", "x".repeat(5000), 42, null, { a: 1 }, ["b"]];
